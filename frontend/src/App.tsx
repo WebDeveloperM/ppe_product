@@ -39,6 +39,7 @@ import FaceIDPage from './pages/Nastroyka/FaceIDPage';
 import PageAccessPage from './pages/Nastroyka/PageAccessPage';
 import DailyPPEIssuedPage from './pages/Nastroyka/DailyPPEIssuedPage';
 import BaseImageChangeLogPage from './pages/Nastroyka/BaseImageChangeLogPage';
+import WarehouseInfoPage from './pages/Dashboard/WarehouseInfoPage';
 import IssueQrDetailPage from './pages/IssueQr/IssueQrDetailPage';
 import 'primeicons/primeicons.css';
 import { isAuthenticated } from './utils/auth';
@@ -138,7 +139,12 @@ function App() {
   }, [pathname]);
 
 
-  return loading || !authResolved ? (
+  return pathname === '/dashboard/warehouse-info' ? (
+    <>
+      <PageTitle title="Наличие СИЗ на складе" />
+      <WarehouseInfoPage />
+    </>
+  ) : loading || !authResolved ? (
     <Loader />
   ) : pathname.startsWith('/issue-qr/') ? (
     <>

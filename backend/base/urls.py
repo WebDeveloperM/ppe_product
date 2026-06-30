@@ -14,6 +14,7 @@ urlpatterns = [
     path("filter-data/", FilterDataApiView.as_view()),
     path("ppe-arrivals/", PPEArrivalListCreateApiView.as_view()),
     path("statistics/ppe/", PPEStatisticsApiView.as_view()),
+    path("public/ppe-stock/", PublicPPEStockApiView.as_view()),
     path("statistics/ppe-arrival-details/", PPEStatisticsArrivalDetailsApiView.as_view()),
     path("statistics/ppe-issued-details/", PPEStatisticsIssuedDetailsApiView.as_view()),
     path("all-items/", AllItemsApiView.as_view()),

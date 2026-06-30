@@ -1113,7 +1113,11 @@ const DepartmentPPERulePage = () => {
                       className="mt-1"
                       disabled={isDisabled}
                     />
-                    <span>{position.position_name}</span>
+                    <span>
+                      {department.name
+                        ? `${position.position_name} | ${department.name}`
+                        : position.position_name}
+                    </span>
                   </label>
                 );
               })}

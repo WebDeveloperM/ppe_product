@@ -219,6 +219,19 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
                   </NavLink>
                 </li>
               )}
+              {canSeeDashboard && (
+                <li>
+                  <NavLink
+                    to="/dashboard/warehouse-info"
+                    className={`group relative flex items-center rounded-sm py-2 font-medium text-bodydark1 duration-300 ease-in-out hover:bg-graydark dark:hover:bg-meta-4 ${sidebarOpen ? 'gap-2.5 px-4 justify-start' : 'justify-center px-2'} ${pathname === '/dashboard/warehouse-info' && 'bg-graydark dark:bg-meta-4'}`}
+                  >
+                    <svg className="fill-current" width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+                    </svg>
+                    {sidebarOpen && 'Склад СИЗ'}
+                  </NavLink>
+                </li>
+              )}
               {canSeePPEArrival && (
                 <li>
                   <NavLink

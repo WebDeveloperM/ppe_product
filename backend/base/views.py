@@ -4338,6 +4338,183 @@ class ItemVerifyImageApiView(APIView):
         return Response({"message": "Rasm o'chirildi"}, status=status.HTTP_200_OK)
 
 
+def _compute_ppe_stock_rows(from_date=None, to_date=None):
+    today = timezone.localdate()
+    effective_to = to_date or today
+
+    from_dt = timezone.make_aware(dt.datetime.combine(from_date, dt.time.min)) if from_date else None
+    to_dt = timezone.make_aware(dt.datetime.combine(effective_to, dt.time.max))
+
+    products = PPEProduct.objects.filter(is_active=True).order_by('name')
+
+    through_model = Item.ppeproduct.through
+    rows = []
+
+    def iter_arrival_size_entries(arrival):
+        breakdown = arrival.size_breakdown if isinstance(arrival.size_breakdown, dict) else {}
+        if breakdown:
+            for raw_size, raw_qty in breakdown.items():
+                normalized_size = normalize_size_value(raw_size)
+                if not normalized_size:
+                    continue
+                try:
+                    quantity = int(raw_qty)
+                except (TypeError, ValueError):
+                    continue
+                if quantity <= 0:
+                    continue
+                display_size = str(raw_size).strip() or normalized_size
+                yield normalized_size, display_size, quantity
+            return
+
+        normalized_size = normalize_size_value(arrival.size)
+        if not normalized_size:
+            return
+
+        try:
+            quantity = int(arrival.quantity or 0)
+        except (TypeError, ValueError):
+            quantity = 0
+
+        if quantity <= 0:
+            return
+
+        display_size = str(arrival.size).strip() if arrival.size else normalized_size
+        yield normalized_size, display_size, quantity
+
+    for product in products:
+        arrivals_to = list(
+            PPEArrival.objects
+            .filter(ppeproduct_id=product.id, received_at__lte=effective_to)
+            .order_by('id')
+        )
+
+        issued_items_to = list(
+            Item.objects
+            .filter(
+                ppeproduct__id=product.id,
+                issued_at__lte=to_dt,
+                is_deleted=False,
+                affects_stock=True,
+            )
+            .distinct()
+        )
+
+        size_label_map = {}
+
+        for arrival in arrivals_to:
+            for normalized_size, display_size, _ in iter_arrival_size_entries(arrival):
+                if normalized_size not in size_label_map:
+                    size_label_map[normalized_size] = display_size
+
+        product_key = str(product.id)
+        for issued_item in issued_items_to:
+            size_map = issued_item.ppe_sizes if isinstance(issued_item.ppe_sizes, dict) else {}
+            raw_size = size_map.get(product_key, '')
+            normalized_size = normalize_size_value(raw_size)
+            if not normalized_size:
+                continue
+            if normalized_size not in size_label_map:
+                size_label_map[normalized_size] = str(raw_size).strip() or normalized_size
+
+        if size_label_map:
+            for normalized_size in sorted(size_label_map.keys()):
+                arrived_period = 0
+                arrived_total_to = 0
+
+                for arrival in arrivals_to:
+                    for entry_size, _, quantity in iter_arrival_size_entries(arrival):
+                        if entry_size != normalized_size:
+                            continue
+                        arrived_total_to += quantity
+                        if from_date and arrival.received_at < from_date:
+                            continue
+                        arrived_period += quantity
+
+                issued_period = 0
+                issued_total_to = 0
+
+                for issued_item in issued_items_to:
+                    size_map = issued_item.ppe_sizes if isinstance(issued_item.ppe_sizes, dict) else {}
+                    issued_size = normalize_size_value(size_map.get(product_key, ''))
+                    if issued_size != normalized_size:
+                        continue
+
+                    issued_total_to += 1
+                    if from_dt and issued_item.issued_at < from_dt:
+                        continue
+                    issued_period += 1
+
+                remaining = max(arrived_total_to - issued_total_to, 0)
+                display_size = size_label_map.get(normalized_size, normalized_size)
+
+                rows.append({
+                    'product_id': product.id,
+                    'product_name': f'{product.name} (Размер {display_size})',
+                    'arrived': int(arrived_period),
+                    'issued': int(issued_period),
+                    'remaining': int(remaining),
+                    'low_stock_threshold': int(product.low_stock_threshold or 0),
+                })
+        else:
+            arrived_period_qs = PPEArrival.objects.filter(ppeproduct_id=product.id)
+            if from_date:
+                arrived_period_qs = arrived_period_qs.filter(received_at__gte=from_date)
+            arrived_period_qs = arrived_period_qs.filter(received_at__lte=effective_to)
+            arrived_period = (
+                arrived_period_qs
+                .aggregate(total=Sum('quantity'))
+                .get('total') or 0
+            )
+
+            issued_period_qs = through_model.objects.filter(
+                ppeproduct_id=product.id,
+                item__is_deleted=False,
+                item__affects_stock=True,
+            )
+            if from_dt:
+                issued_period_qs = issued_period_qs.filter(item__issued_at__gte=from_dt)
+            issued_period_qs = issued_period_qs.filter(item__issued_at__lte=to_dt)
+            issued_period = issued_period_qs.count()
+
+            arrived_total_to = (
+                PPEArrival.objects
+                .filter(ppeproduct_id=product.id, received_at__lte=effective_to)
+                .aggregate(total=Sum('quantity'))
+                .get('total') or 0
+            )
+
+            issued_total_to = (
+                through_model.objects
+                .filter(
+                    ppeproduct_id=product.id,
+                    item__issued_at__lte=to_dt,
+                    item__is_deleted=False,
+                    item__affects_stock=True,
+                )
+                .count()
+            )
+
+            remaining = max(arrived_total_to - issued_total_to, 0)
+
+            rows.append({
+                'product_id': product.id,
+                'product_name': product.name,
+                'arrived': int(arrived_period),
+                'issued': int(issued_period),
+                'remaining': int(remaining),
+                'low_stock_threshold': int(product.low_stock_threshold or 0),
+            })
+
+    totals = {
+        'arrived': sum(row['arrived'] for row in rows),
+        'issued': sum(row['issued'] for row in rows),
+        'remaining': sum(row['remaining'] for row in rows),
+    }
+
+    return rows, totals, effective_to
+
+
 class PPEStatisticsApiView(APIView):
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAuthenticated]
@@ -4349,8 +4526,6 @@ class PPEStatisticsApiView(APIView):
                 {"error": "У вас нет прав для просмотра статистики."},
                 status=status.HTTP_403_FORBIDDEN
             )
-
-        today = timezone.localdate()
 
         from_raw = request.query_params.get('from')
         to_raw = request.query_params.get('to')
@@ -4373,180 +4548,25 @@ class PPEStatisticsApiView(APIView):
         if from_date and to_date and from_date > to_date:
             return Response({'error': 'Дата начала не может быть больше даты окончания.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        effective_to = to_date or today
-
-        from_dt = timezone.make_aware(dt.datetime.combine(from_date, dt.time.min)) if from_date else None
-        to_dt = timezone.make_aware(dt.datetime.combine(effective_to, dt.time.max))
-
-        products = PPEProduct.objects.filter(is_active=True).order_by('name')
-
-        through_model = Item.ppeproduct.through
-        rows = []
-
-        def iter_arrival_size_entries(arrival):
-            breakdown = arrival.size_breakdown if isinstance(arrival.size_breakdown, dict) else {}
-            if breakdown:
-                for raw_size, raw_qty in breakdown.items():
-                    normalized_size = normalize_size_value(raw_size)
-                    if not normalized_size:
-                        continue
-                    try:
-                        quantity = int(raw_qty)
-                    except (TypeError, ValueError):
-                        continue
-                    if quantity <= 0:
-                        continue
-                    display_size = str(raw_size).strip() or normalized_size
-                    yield normalized_size, display_size, quantity
-                return
-
-            normalized_size = normalize_size_value(arrival.size)
-            if not normalized_size:
-                return
-
-            try:
-                quantity = int(arrival.quantity or 0)
-            except (TypeError, ValueError):
-                quantity = 0
-
-            if quantity <= 0:
-                return
-
-            display_size = str(arrival.size).strip() if arrival.size else normalized_size
-            yield normalized_size, display_size, quantity
-
-        for product in products:
-            arrivals_to = list(
-                PPEArrival.objects
-                .filter(ppeproduct_id=product.id, received_at__lte=effective_to)
-                .order_by('id')
-            )
-
-            issued_items_to = list(
-                Item.objects
-                .filter(
-                    ppeproduct__id=product.id,
-                    issued_at__lte=to_dt,
-                    is_deleted=False,
-                    affects_stock=True,
-                )
-                .distinct()
-            )
-
-            size_label_map = {}
-
-            for arrival in arrivals_to:
-                for normalized_size, display_size, _ in iter_arrival_size_entries(arrival):
-                    if normalized_size not in size_label_map:
-                        size_label_map[normalized_size] = display_size
-
-            product_key = str(product.id)
-            for issued_item in issued_items_to:
-                size_map = issued_item.ppe_sizes if isinstance(issued_item.ppe_sizes, dict) else {}
-                raw_size = size_map.get(product_key, '')
-                normalized_size = normalize_size_value(raw_size)
-                if not normalized_size:
-                    continue
-                if normalized_size not in size_label_map:
-                    size_label_map[normalized_size] = str(raw_size).strip() or normalized_size
-
-            if size_label_map:
-                for normalized_size in sorted(size_label_map.keys()):
-                    arrived_period = 0
-                    arrived_total_to = 0
-
-                    for arrival in arrivals_to:
-                        for entry_size, _, quantity in iter_arrival_size_entries(arrival):
-                            if entry_size != normalized_size:
-                                continue
-                            arrived_total_to += quantity
-                            if from_date and arrival.received_at < from_date:
-                                continue
-                            arrived_period += quantity
-
-                    issued_period = 0
-                    issued_total_to = 0
-
-                    for issued_item in issued_items_to:
-                        size_map = issued_item.ppe_sizes if isinstance(issued_item.ppe_sizes, dict) else {}
-                        issued_size = normalize_size_value(size_map.get(product_key, ''))
-                        if issued_size != normalized_size:
-                            continue
-
-                        issued_total_to += 1
-                        if from_dt and issued_item.issued_at < from_dt:
-                            continue
-                        issued_period += 1
-
-                    remaining = max(arrived_total_to - issued_total_to, 0)
-                    display_size = size_label_map.get(normalized_size, normalized_size)
-
-                    rows.append({
-                        'product_id': product.id,
-                        'product_name': f'{product.name} (Размер {display_size})',
-                        'arrived': int(arrived_period),
-                        'issued': int(issued_period),
-                        'remaining': int(remaining),
-                        'low_stock_threshold': int(product.low_stock_threshold or 0),
-                    })
-            else:
-                arrived_period_qs = PPEArrival.objects.filter(ppeproduct_id=product.id)
-                if from_date:
-                    arrived_period_qs = arrived_period_qs.filter(received_at__gte=from_date)
-                arrived_period_qs = arrived_period_qs.filter(received_at__lte=effective_to)
-                arrived_period = (
-                    arrived_period_qs
-                    .aggregate(total=Sum('quantity'))
-                    .get('total') or 0
-                )
-
-                issued_period_qs = through_model.objects.filter(
-                    ppeproduct_id=product.id,
-                    item__is_deleted=False,
-                    item__affects_stock=True,
-                )
-                if from_dt:
-                    issued_period_qs = issued_period_qs.filter(item__issued_at__gte=from_dt)
-                issued_period_qs = issued_period_qs.filter(item__issued_at__lte=to_dt)
-                issued_period = issued_period_qs.count()
-
-                arrived_total_to = (
-                    PPEArrival.objects
-                    .filter(ppeproduct_id=product.id, received_at__lte=effective_to)
-                    .aggregate(total=Sum('quantity'))
-                    .get('total') or 0
-                )
-
-                issued_total_to = (
-                    through_model.objects
-                    .filter(
-                        ppeproduct_id=product.id,
-                        item__issued_at__lte=to_dt,
-                        item__is_deleted=False,
-                        item__affects_stock=True,
-                    )
-                    .count()
-                )
-
-                remaining = max(arrived_total_to - issued_total_to, 0)
-
-                rows.append({
-                    'product_id': product.id,
-                    'product_name': product.name,
-                    'arrived': int(arrived_period),
-                    'issued': int(issued_period),
-                    'remaining': int(remaining),
-                    'low_stock_threshold': int(product.low_stock_threshold or 0),
-                })
-
-        totals = {
-            'arrived': sum(row['arrived'] for row in rows),
-            'issued': sum(row['issued'] for row in rows),
-            'remaining': sum(row['remaining'] for row in rows),
-        }
+        rows, totals, effective_to = _compute_ppe_stock_rows(from_date, to_date)
 
         return Response({
             'date_from': from_date.isoformat() if from_date else '',
+            'date_to': effective_to.isoformat(),
+            'totals': totals,
+            'rows': rows,
+        }, status=status.HTTP_200_OK)
+
+
+class PublicPPEStockApiView(APIView):
+    """Public, no-auth endpoint for the warehouse-info kiosk display."""
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    @staticmethod
+    def get(request, *args, **kwargs):
+        rows, totals, effective_to = _compute_ppe_stock_rows(None, timezone.localdate())
+        return Response({
             'date_to': effective_to.isoformat(),
             'totals': totals,
             'rows': rows,
