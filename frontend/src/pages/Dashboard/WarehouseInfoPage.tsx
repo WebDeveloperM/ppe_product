@@ -154,7 +154,7 @@ export default function WarehouseInfoPage() {
           minHeight: 0,
         }}>
           {availableGroups.map((sizeRows) => {
-            const hasSizes = sizeRows.length > 1;
+            const hasSizes = sizeRows.some(r => /\(Размер\s*[^)]+\)/.test(r.product_name));
             const totalRem = sizeRows.reduce((s, r) => s + r.remaining, 0);
             const totalArr = sizeRows.reduce((s, r) => s + r.arrived, 0);
             const totalIss = sizeRows.reduce((s, r) => s + r.issued, 0);
