@@ -158,7 +158,6 @@ export default function WarehouseInfoPage() {
             const totalRem = sizeRows.reduce((s, r) => s + r.remaining, 0);
             const totalArr = sizeRows.reduce((s, r) => s + r.arrived, 0);
             const totalIss = sizeRows.reduce((s, r) => s + r.issued, 0);
-            const thr      = sizeRows[0].low_stock_threshold;
             const status   = getStatus(totalRem);
             const cfg      = CFG[status];
             const barPct   = totalArr > 0 ? Math.min(100, Math.round((totalRem / totalArr) * 100)) : 0;
@@ -181,12 +180,11 @@ export default function WarehouseInfoPage() {
                 <div style={{ height: 4, background: cfg.top, flexShrink: 0 }}/>
 
                 <div style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: '8px 12px 10px', minHeight: 0 }}>
-                  {/* badge + min */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0, marginBottom: 5 }}>
+                  {/* badge */}
+                  <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0, marginBottom: 5 }}>
                     <span style={{ background: cfg.badge, color: 'white', borderRadius: 20, padding: '2px 10px', fontSize: 15, fontWeight: 700 }}>
                       {cfg.label}
                     </span>
-                    {thr > 0 && <span style={{ color: '#9ca3af', fontSize: 14 }}>мин: {thr}</span>}
                   </div>
 
                   {/* product name */}

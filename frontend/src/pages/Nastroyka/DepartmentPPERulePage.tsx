@@ -490,6 +490,14 @@ const DepartmentPPERulePage = () => {
       .sort((left, right) => left.departmentName.localeCompare(right.departmentName, 'ru'));
   }, [selectedPositionEntries]);
 
+  const selectedPositionDepartmentPairs = useMemo(
+    () => selectedPositionsByDepartment.flatMap((department: { departmentName: string; positions: string[] }) => department.positions.map((positionName: string) => ({
+      departmentName: department.departmentName,
+      positionName,
+    }))),
+    [selectedPositionsByDepartment],
+  );
+
   const productsForBulkEdit = useMemo(
     () => products.filter((product) => product.is_active !== false).sort((left, right) => left.name.localeCompare(right.name, 'ru')),
     [products],
@@ -1203,16 +1211,14 @@ const DepartmentPPERulePage = () => {
               <thead>
                 <tr className="border-b border-stroke text-left dark:border-strokedark">
                   <th className="px-3 py-2 font-medium text-black dark:text-white">№</th>
-                  <th className="px-3 py-2 font-medium text-black dark:text-white">Цех</th>
-                  <th className="px-3 py-2 font-medium text-black dark:text-white">Должность</th>
+                  <th className="px-3 py-2 font-medium text-black dark:text-white">Должность | Цех</th>
                 </tr>
               </thead>
               <tbody>
-                {selectedPositionsByDepartment.map((entry, index) => (
-                  <tr key={entry.departmentName} className="border-b border-stroke last:border-b-0 dark:border-strokedark">
+                {selectedPositionDepartmentPairs.map((entry, index) => (
+                  <tr key={`${entry.departmentName}-${entry.positionName}`} className="border-b border-stroke last:border-b-0 dark:border-strokedark">
                     <td className="px-3 py-2 align-top">{index + 1}</td>
-                    <td className="px-3 py-2 align-top font-medium text-black dark:text-white">{entry.departmentName}</td>
-                    <td className="px-3 py-2 align-top">{entry.positions.join(', ')}</td>
+                    <td className="px-3 py-2 align-top font-medium text-black dark:text-white">{`${entry.positionName} | ${entry.departmentName}`}</td>
                   </tr>
                 ))}
               </tbody>
