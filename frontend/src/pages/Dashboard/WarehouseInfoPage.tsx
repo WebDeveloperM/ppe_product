@@ -183,14 +183,14 @@ export default function WarehouseInfoPage() {
                 <div style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: '8px 12px 10px', minHeight: 0 }}>
                   {/* badge + min */}
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0, marginBottom: 5 }}>
-                    <span style={{ background: cfg.badge, color: 'white', borderRadius: 20, padding: '2px 10px', fontSize: 13, fontWeight: 700 }}>
+                    <span style={{ background: cfg.badge, color: 'white', borderRadius: 20, padding: '2px 10px', fontSize: 15, fontWeight: 700 }}>
                       {cfg.label}
                     </span>
-                    {thr > 0 && <span style={{ color: '#9ca3af', fontSize: 12 }}>мин: {thr}</span>}
+                    {thr > 0 && <span style={{ color: '#9ca3af', fontSize: 14 }}>мин: {thr}</span>}
                   </div>
 
                   {/* product name */}
-                  <div style={{ fontWeight: 700, fontSize: 16, color: '#1e293b', lineHeight: 1.25, flexShrink: 0, marginBottom: 6, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
+                  <div style={{ fontWeight: 700, fontSize: 19, color: '#1e293b', lineHeight: 1.25, flexShrink: 0, marginBottom: 6, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
                     {baseName}
                   </div>
 
@@ -200,8 +200,8 @@ export default function WarehouseInfoPage() {
                       <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                         <thead>
                           <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                            <th style={{ textAlign: 'left',  padding: '2px 6px 4px', fontSize: 12, color: '#9ca3af', fontWeight: 600 }}>Размер</th>
-                            <th style={{ textAlign: 'right', padding: '2px 6px 4px', fontSize: 12, color: '#9ca3af', fontWeight: 600 }}>Кол-во</th>
+                            <th style={{ textAlign: 'left',  padding: '2px 6px 4px', fontSize: 13, color: '#9ca3af', fontWeight: 600 }}>Размер</th>
+                            <th style={{ textAlign: 'right', padding: '2px 6px 4px', fontSize: 13, color: '#9ca3af', fontWeight: 600 }}>Кол-во</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -210,8 +210,8 @@ export default function WarehouseInfoPage() {
                             const sc  = CFG[getStatus(sr.remaining)];
                             return (
                               <tr key={lbl} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                <td style={{ padding: '3px 6px', fontSize: 14, color: '#374151' }}>{lbl}</td>
-                                <td style={{ padding: '3px 6px', fontSize: 15, fontWeight: 800, color: sc.num, textAlign: 'right' }}>{sr.remaining} шт</td>
+                                <td style={{ padding: '3px 6px', fontSize: 17, color: '#374151' }}>{lbl}</td>
+                                <td style={{ padding: '3px 6px', fontSize: 18, fontWeight: 800, color: sc.num, textAlign: 'right' }}>{sr.remaining} шт</td>
                               </tr>
                             );
                           })}
@@ -220,15 +220,15 @@ export default function WarehouseInfoPage() {
                     </div>
                   ) : (
                     <div style={{ flex: 1, display: 'flex', alignItems: 'center', minHeight: 0 }}>
-                      <span style={{ fontSize: 'clamp(36px, 5vh, 64px)', fontWeight: 900, color: cfg.num, lineHeight: 1 }}>{totalRem}</span>
-                      <span style={{ fontSize: 15, color: '#9ca3af', marginLeft: 6, alignSelf: 'flex-end', paddingBottom: 6 }}>шт</span>
+                      <span style={{ fontSize: 'clamp(40px, 6vh, 76px)', fontWeight: 900, color: cfg.num, lineHeight: 1 }}>{totalRem}</span>
+                      <span style={{ fontSize: 17, color: '#9ca3af', marginLeft: 6, alignSelf: 'flex-end', paddingBottom: 6 }}>шт</span>
                     </div>
                   )}
 
                   {/* footer */}
                   <div style={{ flexShrink: 0 }}>
                     {hasSizes && (
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 4 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, marginBottom: 4 }}>
                         <span style={{ color: '#6b7280' }}>Итого</span>
                         <span style={{ fontWeight: 700, color: cfg.num }}>{totalRem} шт</span>
                       </div>
@@ -236,7 +236,7 @@ export default function WarehouseInfoPage() {
                     <div style={{ height: 6, background: '#e2e8f0', borderRadius: 9999, overflow: 'hidden' }}>
                       <div style={{ height: '100%', width: `${barPct}%`, background: cfg.top, borderRadius: 9999, transition: 'width 0.6s ease' }}/>
                     </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#9ca3af', marginTop: 3 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#9ca3af', marginTop: 3 }}>
                       <span>Выдано: {totalIss}</span>
                       <span>Поступило: {totalArr}</span>
                     </div>
@@ -275,14 +275,14 @@ export default function WarehouseInfoPage() {
                   minWidth: 0,
                 }}>
                   <span style={{
-                    fontWeight: 600, fontSize: 13, color: '#374151',
+                    fontWeight: 600, fontSize: 15, color: '#374151',
                     overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0,
                   }} title={baseName}>
                     {baseName}
                   </span>
                   <span style={{
                     background: CFG.empty.badge, color: 'white', borderRadius: 20,
-                    padding: '1px 8px', fontSize: 11, fontWeight: 700, flexShrink: 0,
+                    padding: '1px 8px', fontSize: 13, fontWeight: 700, flexShrink: 0,
                   }}>
                     Нет
                   </span>
