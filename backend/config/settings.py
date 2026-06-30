@@ -215,7 +215,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 CORS_ORIGIN_WHITELIST = (
     'http://localhost:5175',
-    'http://127.0.0.1:8005',
+    'http://127.0.0.1:8015',
     f'http://{PUBLIC_HOST}:{FRONTEND_PORT}',
 )
 
@@ -223,8 +223,8 @@ CORS_ALLOWED_ORIGINS = [
     'http://localhost:5175',
     'https://localhost:5175',
     *_with_http_and_https(FRONTEND_PUBLIC_URL),
-    "http://127.0.0.1:8005",
-    "https://127.0.0.1:8005",
+    "http://127.0.0.1:8015",
+    "https://127.0.0.1:8015",
     *_with_http_and_https(BACKEND_PUBLIC_URL),
     # 'https://bnpz.uz',
 ]
@@ -243,8 +243,8 @@ CSRF_TRUSTED_ORIGINS = [
     'https://localhost:5175',
     'https://127.0.0.1:5175',
     FRONTEND_PUBLIC_URL,
-    'https://localhost:8005',
-    'https://127.0.0.1:8005',
+    'https://localhost:8015',
+    'https://127.0.0.1:8015',
     BACKEND_PUBLIC_URL,
 ]
 

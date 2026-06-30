@@ -27,7 +27,7 @@ services:
       dockerfile: Dockerfile
     container_name: tb_backend
     restart: unless-stopped
-    command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8005"
+    command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8015"
     volumes:
       - .:/app
     env_file:
