@@ -989,7 +989,7 @@ const AddItemPage = () => {
                     <div className="mb-4 rounded border p-3">
                       <div className="mb-2 font-medium">Подтверждение сотрудника (камера)</div>
                       <p className="mb-3 text-sm text-gray-600">
-                        Сначала подтвердите сотрудника: сходство с базовым фото должно быть не менее 80%.
+                        Сначала подтвердите сотрудника: сходство с базовым фото должно быть не менее 75%.
                       </p>
 
                       <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">

@@ -3368,7 +3368,7 @@ class EmployeeFaceVerifyApiView(APIView):
         if not captured_images:
             return Response({"error": "Не удалось прочитать формат изображения с камеры"}, status=status.HTTP_400_BAD_REQUEST)
 
-        threshold = 72.0
+        threshold = 75.0
         similarities = []
         for image in captured_images:
             try:
