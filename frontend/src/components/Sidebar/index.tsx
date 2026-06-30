@@ -3,6 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import SidebarLinkGroup from './SidebarLinkGroup';
 import Logo from '../../images/logo/logo.png';
 import { getFirstAccessibleRoute, getStoredFeatureAccess, getStoredPageAccess, normalizeRole } from '../../utils/pageAccess';
+import axioss from '../../api/axios';
 
 interface SidebarProps {
   sidebarOpen: boolean;
@@ -127,7 +128,8 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
     }
   }, [sidebarExpanded]);
 
-  const handlerLogOut = () => {
+  const handlerLogOut = async () => {
+    try { await axioss.post('/users/logout/'); } catch { /* token may already be expired */ }
     localStorage.clear()
     navigate("/auth/signin")
   }

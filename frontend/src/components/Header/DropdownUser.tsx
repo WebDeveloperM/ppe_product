@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import ClickOutside from '../ClickOutside';
 import UserOne from '../../images/user/user.png';
+import axioss from '../../api/axios';
 
 const DropdownUser = () => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -18,7 +19,8 @@ const DropdownUser = () => {
     return baseAvatar;
   }, [avatarLoadFailed, baseAvatar]);
   const navigate = useNavigate()
-  const handlerLogOut = () => {
+  const handlerLogOut = async () => {
+    try { await axioss.post('/users/logout/'); } catch { /* token may already be expired */ }
     localStorage.clear()
     navigate("/auth/signin")
   }

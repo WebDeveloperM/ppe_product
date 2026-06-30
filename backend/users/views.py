@@ -764,6 +764,16 @@ class RegisterAPIView(APIView):
         )
 
 
+class LogoutAPIView(APIView):
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    @staticmethod
+    def post(request, *args, **kwargs):
+        CustomToken.objects.filter(user=request.user).delete()
+        return Response({'message': 'Вы вышли из системы.'}, status=status.HTTP_200_OK)
+
+
 class TokenStatusAPIView(APIView):
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAuthenticated]

@@ -35,6 +35,7 @@ from .employee_service_client import (
 )
 from .employee_data import build_employee_namespace, build_employee_snapshot
 from users.authentication import ExpiringTokenAuthentication as TokenAuthentication
+from users.models import CustomToken, UserRole
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
@@ -4571,6 +4572,22 @@ class PublicPPEStockApiView(APIView):
             'totals': totals,
             'rows': rows,
         }, status=status.HTTP_200_OK)
+
+
+class PublicWarehouseStatusApiView(APIView):
+    """Public, no-auth endpoint for the warehouse-info kiosk display.
+
+    Считаем склад "открытым", пока хотя бы один сотрудник с ролью
+    "Складской рабочий" авторизован в системе (у него есть незавершившийся токен).
+    """
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    @staticmethod
+    def get(request, *args, **kwargs):
+        tokens = CustomToken.objects.filter(user__role_profile__role=UserRole.WAREHOUSE_STAFF)
+        is_open = any(not token.is_expired() for token in tokens)
+        return Response({'is_open': is_open}, status=status.HTTP_200_OK)
 
 
 class PPEStatisticsArrivalDetailsApiView(APIView):

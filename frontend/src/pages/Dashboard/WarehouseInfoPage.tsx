@@ -37,14 +37,20 @@ const compactCols = (n: number) => {
   return 6;
 };
 
+type WarehouseStatusResponse = { is_open: boolean };
+
+const WAREHOUSE_STATUS_POLL_SEC = 10;
+
 export default function WarehouseInfoPage() {
   const [rows, setRows] = useState<StockRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [cd, setCd] = useState(REFRESH_SEC);
   const [error, setError] = useState<string | null>(null);
+  const [warehouseOpen, setWarehouseOpen] = useState<boolean | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const cdRef   = useRef<ReturnType<typeof setInterval> | null>(null);
+  const statusPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const fetchData = async () => {
     try {
@@ -54,6 +60,13 @@ export default function WarehouseInfoPage() {
       setError(null);
     } catch { setError('Ошибка загрузки данных'); }
     finally { setLoading(false); }
+  };
+
+  const fetchWarehouseStatus = async () => {
+    try {
+      const res = await axioss.get<WarehouseStatusResponse>('/public/warehouse-status/');
+      setWarehouseOpen(Boolean(res.data?.is_open));
+    } catch { /* keep last known status on transient errors */ }
   };
 
   const resetCd = () => {
@@ -66,6 +79,12 @@ export default function WarehouseInfoPage() {
     fetchData(); resetCd();
     pollRef.current = setInterval(() => { fetchData(); resetCd(); }, REFRESH_SEC * 1000);
     return () => { [pollRef, cdRef].forEach(r => r.current && clearInterval(r.current)); };
+  }, []);
+
+  useEffect(() => {
+    fetchWarehouseStatus();
+    statusPollRef.current = setInterval(fetchWarehouseStatus, WAREHOUSE_STATUS_POLL_SEC * 1000);
+    return () => { if (statusPollRef.current) clearInterval(statusPollRef.current); };
   }, []);
 
   const allGroups: StockRow[][] = Object.values(
@@ -96,6 +115,27 @@ export default function WarehouseInfoPage() {
             <span style={{ color: 'white', fontWeight: 700, fontSize: 15 }}>Склад СИЗ</span>
           </div>
           <span style={{ color: '#94a3b8', fontSize: 13 }}>Наличие товаров в реальном времени</span>
+        </div>
+
+        <div style={{ flex: 1, display: 'flex', justifyContent: 'center' }}>
+          {warehouseOpen !== null && (
+            <div style={{
+              display: 'flex', alignItems: 'center', gap: 7,
+              background: warehouseOpen ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)',
+              border: `1px solid ${warehouseOpen ? '#10b981' : '#ef4444'}`,
+              borderRadius: 20, padding: '3px 14px',
+            }}>
+              <span style={{ position: 'relative', width: 9, height: 9, display: 'inline-block' }}>
+                {warehouseOpen && (
+                  <span style={{ position: 'absolute', inset: 0, borderRadius: '50%', background: '#10b981', animation: 'ping 1.5s cubic-bezier(0,0,0.2,1) infinite', opacity: 0.75 }}/>
+                )}
+                <span style={{ position: 'absolute', inset: 0, borderRadius: '50%', background: warehouseOpen ? '#10b981' : '#ef4444' }}/>
+              </span>
+              <span style={{ color: warehouseOpen ? '#10b981' : '#ef4444', fontWeight: 800, fontSize: 15 }}>
+                {warehouseOpen ? 'Склад открыт' : 'Склад закрыт'}
+              </span>
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>

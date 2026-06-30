@@ -1,8 +1,10 @@
 import { NavigateFunction } from "react-router-dom"
+import axioss from "../api/axios"
 
 
 
-export function logout(navigate: NavigateFunction) {
+export async function logout(navigate: NavigateFunction) {
+    try { await axioss.post('/users/logout/'); } catch { /* token may already be expired */ }
     localStorage.clear()
     navigate("/auth/signin")
 }
