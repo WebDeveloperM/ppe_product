@@ -716,6 +716,11 @@ def build_employee_ppe_products_payload(employee_payload):
             stock_available = default_size_remaining > 0
             if not stock_available:
                 stock_message = 'Нет на складе'
+        else:
+            default_size_remaining = get_product_total_remaining_quantity(product.id)
+            stock_available = default_size_remaining > 0
+            if not stock_available:
+                stock_message = 'Нет на складе'
 
         ppe_products_payload.append({
             'id': product.id,
@@ -1685,6 +1690,36 @@ def get_product_size_remaining_quantity(product_id: int, size_value: str) -> int
         issued_size = normalize_size_value(size_map.get(product_key, ''))
         if issued_size == normalized_size:
             issued_quantity += 1
+
+    return max(arrived_quantity - issued_quantity, 0)
+
+
+def get_product_total_remaining_quantity(product_id: int) -> int:
+    """Remaining stock for products that have no per-employee size (e.g. плащ, подшлемник)."""
+    arrivals = PPEArrival.objects.filter(ppeproduct_id=product_id)
+    arrived_quantity = 0
+    for arrival in arrivals:
+        breakdown = arrival.size_breakdown if isinstance(arrival.size_breakdown, dict) else {}
+        if breakdown:
+            for raw_qty in breakdown.values():
+                try:
+                    arrived_quantity += int(raw_qty)
+                except (TypeError, ValueError):
+                    continue
+            continue
+
+        arrived_quantity += int(arrival.quantity or 0)
+
+    issued_quantity = (
+        Item.objects
+        .filter(
+            ppeproduct__id=product_id,
+            is_deleted=False,
+            affects_stock=True,
+        )
+        .distinct()
+        .count()
+    )
 
     return max(arrived_quantity - issued_quantity, 0)
 
