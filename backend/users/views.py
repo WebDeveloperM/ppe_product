@@ -764,6 +764,16 @@ class RegisterAPIView(APIView):
         )
 
 
+class HeartbeatAPIView(APIView):
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    @staticmethod
+    def post(request, *args, **kwargs):
+        # authenticate_credentials already updated last_seen on this request
+        return Response({'ok': True}, status=status.HTTP_200_OK)
+
+
 class LogoutAPIView(APIView):
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAuthenticated]

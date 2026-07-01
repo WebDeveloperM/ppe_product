@@ -13,7 +13,10 @@ class ExpiringTokenAuthentication(TokenAuthentication):
             raise AuthenticationFailed('Invalid token')
 
         if token.is_expired():
-            token.delete()  # Eski tokenni o‘chiramiz
+            token.delete()
             raise AuthenticationFailed('Token expired')
+
+        token.last_seen = now()
+        token.save(update_fields=['last_seen'])
 
         return (token.user, token)

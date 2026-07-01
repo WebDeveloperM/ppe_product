@@ -6,8 +6,11 @@ from django.conf import settings
 
 
 
+WAREHOUSE_PRESENCE_SECONDS = 60  # after this many seconds of inactivity, warehouse is "closed"
+
 class CustomToken(Token):
     expires_at = models.DateTimeField(null=True, blank=True)
+    last_seen = models.DateTimeField(null=True, blank=True, verbose_name='Последняя активность')
 
     @staticmethod
     def get_session_ttl():

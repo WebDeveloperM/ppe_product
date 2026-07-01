@@ -35,7 +35,7 @@ from .employee_service_client import (
 )
 from .employee_data import build_employee_namespace, build_employee_snapshot
 from users.authentication import ExpiringTokenAuthentication as TokenAuthentication
-from users.models import CustomToken, UserRole
+from users.models import CustomToken, UserRole, WAREHOUSE_PRESENCE_SECONDS
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
@@ -4585,8 +4585,13 @@ class PublicWarehouseStatusApiView(APIView):
 
     @staticmethod
     def get(request, *args, **kwargs):
-        tokens = CustomToken.objects.filter(user__role_profile__role=UserRole.WAREHOUSE_STAFF)
-        is_open = any(not token.is_expired() for token in tokens)
+        from django.utils.timezone import now
+        from datetime import timedelta
+        cutoff = now() - timedelta(seconds=WAREHOUSE_PRESENCE_SECONDS)
+        is_open = CustomToken.objects.filter(
+            user__role_profile__role=UserRole.WAREHOUSE_STAFF,
+            last_seen__gte=cutoff,
+        ).exists()
         return Response({'is_open': is_open}, status=status.HTTP_200_OK)
 
 

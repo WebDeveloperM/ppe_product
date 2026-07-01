@@ -43,6 +43,7 @@ import WarehouseInfoPage from './pages/Dashboard/WarehouseInfoPage';
 import IssueQrDetailPage from './pages/IssueQr/IssueQrDetailPage';
 import 'primeicons/primeicons.css';
 import { isAuthenticated } from './utils/auth';
+import { useHeartbeat } from './hooks/useHeartbeat';
 import axioss from './api/axios';
 import {
   clearStoredPageAccess,
@@ -62,6 +63,7 @@ import {
 
 
 function App() {
+  useHeartbeat();
   const [loading, setLoading] = useState<boolean>(true);
   const [authResolved, setAuthResolved] = useState<boolean>(false);
   const [trustedRole, setTrustedRole] = useState<NormalizedRole>('user');
