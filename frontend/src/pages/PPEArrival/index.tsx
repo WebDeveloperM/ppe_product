@@ -145,7 +145,6 @@ const PPEArrivalPage = () => {
   const [arrivalProductFilterId, setArrivalProductFilterId] = useState<number | ''>('');
   const [arrivalSizeFilter, setArrivalSizeFilter] = useState('');
 
-  // Show/hide filters state (like Statistics page)
   const [showFilters, setShowFilters] = useState(false);
 
   const parsedSizeBreakdown = useMemo(() => {
@@ -461,7 +460,7 @@ const PPEArrivalPage = () => {
 
       {canReceiveToWarehouse && (
       <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-  {/* Chap tomondagi inputlar */}
+  {}
   <div className="flex w-full flex-wrap gap-3 md:w-auto md:flex-nowrap">
     <div className="flex-1 min-w-[240px] max-w-[350px]">
       <label className="mb-1 block text-sm font-medium">Средство защиты</label>
@@ -554,7 +553,7 @@ const PPEArrivalPage = () => {
     </div>
   </div>
 
-  {/* O'ng tomondagi filter (o‘ngga yopishadi) */}
+  {}
   <div className="flex w-full flex-wrap items-end justify-end gap-3 md:ml-auto md:w-auto md:flex-nowrap ppe-arrival-date-filter">
     <div className="flex flex-col gap-1">
       <label className="text-xs text-slate-600">С даты</label>
@@ -611,7 +610,7 @@ const PPEArrivalPage = () => {
         </div>
 
         <div className="mb-6 flex flex-wrap items-center justify-end gap-3">
-          {/* Right side: Filter toggle button */}
+          {}
           <button
             type="button"
             onClick={() => setShowFilters(!showFilters)}
@@ -625,7 +624,7 @@ const PPEArrivalPage = () => {
             Фильтр
           </button>
 
-          {/* Right side: Excel export button */}
+          {}
           {canExportExcel && (
             <button
               type="button"
@@ -654,10 +653,10 @@ const PPEArrivalPage = () => {
           )}
         </div>
 
-        {/* Filter inputs - collapsible like Statistics page */}
+        {}
         {showFilters && (
           <div className="mb-4 flex w-full flex-wrap items-end gap-3">
-            {/* Left side: Date filters and Сбросить */}
+            {}
             <div className="flex w-full flex-wrap items-end gap-3 md:w-auto md:flex-nowrap">
               <div className="w-full md:w-48">
                 <label className="mb-1 block text-sm font-medium">С даты</label>
@@ -697,7 +696,7 @@ const PPEArrivalPage = () => {
               </button>
             </div>
 
-            {/* Right side: Product and Size filters */}
+            {}
             <div className="ml-auto flex w-full flex-wrap items-end gap-3 md:w-auto md:flex-nowrap">
               <div className="w-full md:w-64">
                 <label className="mb-1 block text-sm font-medium">Средство защиты</label>

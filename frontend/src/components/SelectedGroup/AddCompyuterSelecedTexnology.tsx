@@ -25,7 +25,6 @@ export default function AddCompyuterSelecedTexnology({ label, selectData, select
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Tashqariga bosilganda dropdownni yopish
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
@@ -51,7 +50,6 @@ export default function AddCompyuterSelecedTexnology({ label, selectData, select
   }, [selectedIdComp, selectData]);
 
 
-  // Qidiruv bo‘yicha filtrlangan natijalar
   const filteredOptions = selectData.filter((data) =>
     data.name.toLowerCase().includes(searchTerm.toLowerCase())
   );
@@ -67,7 +65,7 @@ export default function AddCompyuterSelecedTexnology({ label, selectData, select
     <div className="relative w-full" ref={dropdownRef}>
       <label className="mb-3 block text-black dark:text-white">{label}</label>
 
-      {/* Tanlangan variantni ko'rsatish va dropdownni ochish */}
+      {}
       <div
         className={`w-full flex pt-2 appearance-none rounded-md border h-[38px] px-5 outline-none transition 
           ${error ? "border-red-500" : "border-stroke"} focus:border-primary active:border-primary dark:border-form-strokedark dark:bg-form-input cursor-pointer`}
@@ -78,7 +76,7 @@ export default function AddCompyuterSelecedTexnology({ label, selectData, select
 
       {isDropdownOpen && (
         <div className="absolute left-0 right-0 mt-1 bg-white dark:bg-form-input border border-stroke rounded-md shadow-lg z-20">
-          {/* Qidirish inputi */}
+          {}
           <input
             type="text"
             value={searchTerm}
@@ -88,7 +86,7 @@ export default function AddCompyuterSelecedTexnology({ label, selectData, select
             autoFocus
           />
 
-          {/* Variantlar ro‘yxati */}
+          {}
           <div className="max-h-40 overflow-auto">
             {filteredOptions.map((data) => (
               <div

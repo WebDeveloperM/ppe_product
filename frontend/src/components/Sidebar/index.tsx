@@ -28,6 +28,7 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
   const canSeePPEArrival = pageAccess.ppe_arrival;
   const canSeeStatistics = pageAccess.statistics;
   const canEditBaseSettings = role === 'admin' || role === 'it_center' || role === 'warehouse_staff';
+  const canManageExamNorms = role === 'admin' || role === 'tb_manager' || role === 'warehouse_manager';
   const canManageFaceIdControl = featureAccess.face_id_control;
   const isSettingsRoute = pathname === '/nastroyka' || pathname.startsWith('/nastroyka/');
   const settingsMenuItems = [
@@ -98,6 +99,18 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
           ),
         }
       : null,
+    canManageExamNorms
+      ? {
+          to: '/nastroyka/exam-norms',
+          label: 'Нормы экзамена по должностям',
+          icon: (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M12 3L19 6V11C19 15.4183 16.1402 19.3007 12 21C7.85979 19.3007 5 15.4183 5 11V6L12 3Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"/>
+              <path d="M12 8V12L14.5 14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+            </svg>
+          ),
+        }
+      : null,
     canManageFaceIdControl
       ? {
           to: '/nastroyka/faceid',
@@ -129,7 +142,7 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
   }, [sidebarExpanded]);
 
   const handlerLogOut = async () => {
-    try { await axioss.post('/users/logout/'); } catch { /* token may already be expired */ }
+    try { await axioss.post('/users/logout/'); } catch {  }
     localStorage.clear()
     navigate("/auth/signin")
   }
@@ -143,7 +156,7 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
         lg:static lg:min-h-screen lg:translate-x-0
         ${sidebarOpen ? 'lg:w-72.5' : 'lg:w-20'}`}
     >
-      {/* <!-- SIDEBAR HEADER --> */}
+      {}
       <div className={`flex items-center gap-2 pt-5 ${sidebarOpen ? 'justify-between px-6' : 'justify-center px-2'}`}>
         <NavLink to={firstAccessibleRoute} className={sidebarOpen ? 'mx-auto' : 'hidden'}>
           <img src={Logo} alt="Logo" className={sidebarOpen ? 'w-[150px]' : 'w-10'} />
@@ -172,12 +185,12 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
           </svg>
         </button>
       </div>
-      {/* <!-- SIDEBAR HEADER --> */}
+      {}
 
       <div className="no-scrollbar flex flex-col overflow-y-auto duration-300 ease-linear">
-        {/* <!-- Sidebar Menu --> */}
+        {}
         <nav className={`py-2 ${sidebarOpen ? 'px-4 lg:mt-9 lg:px-6' : 'px-2 lg:mt-9'}`}>
-          {/* <!-- Menu Group --> */}
+          {}
           <div>
             <h3 className={`mb-4 text-sm font-semibold text-bodydark2 ${sidebarOpen ? 'ml-4' : 'text-center'}`}>
               Меню
@@ -386,21 +399,21 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
                   }}
                 </SidebarLinkGroup>
               )}
-              {/* <!-- Menu Item Calendar --> */}
+              {}
 
 
               
             </ul>
           </div>
 
-          {/* <!-- Others Group --> */}
+          {}
           <div>
             <h3 className={`mb-4 text-sm font-semibold text-bodydark2 ${sidebarOpen ? 'ml-4' : 'text-center'}`}>
               Другой
             </h3>
 
             <ul className="mb-6 flex flex-col gap-1.5">
-              {/* <!-- Menu Item Auth Pages --> */}
+              {}
               <SidebarLinkGroup
                 activeCondition={
                   pathname === '/auth' || pathname.includes('auth')
@@ -470,7 +483,7 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
                           </svg>
                         )}
                       </NavLink>
-                      {/* <!-- Dropdown Menu Start --> */}
+                      {}
                       <div
                         className={`translate transform overflow-hidden ${(!open || !sidebarOpen) && 'hidden'
                           }`}
@@ -538,16 +551,16 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
                           }
                         </ul>
                       </div>
-                      {/* <!-- Dropdown Menu End --> */}
+                      {}
                     </React.Fragment>
                   );
                 }}
               </SidebarLinkGroup>
-              {/* <!-- Menu Item Auth Pages --> */}
+              {}
             </ul>
           </div>
         </nav>
-        {/* <!-- Sidebar Menu --> */}
+        {}
       </div>
     </aside>
   );

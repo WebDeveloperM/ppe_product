@@ -66,7 +66,7 @@ export default function WarehouseInfoPage() {
     try {
       const res = await axioss.get<WarehouseStatusResponse>('/public/warehouse-status/');
       setWarehouseOpen(Boolean(res.data?.is_open));
-    } catch { /* keep last known status on transient errors */ }
+    } catch {  }
   };
 
   const resetCd = () => {
@@ -101,10 +101,9 @@ export default function WarehouseInfoPage() {
   const countEmpty = emptyGroups.length;
 
   return (
-    /* Full-screen kiosk overlay — covers sidebar & header */
     <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: '#0f172a', display: 'flex', flexDirection: 'column', fontFamily: 'system-ui,sans-serif' }}>
 
-      {/* ── Top bar ── */}
+      {}
       <div style={{ background: '#1e293b', borderBottom: '1px solid #334155', padding: '6px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -139,7 +138,7 @@ export default function WarehouseInfoPage() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          {/* counters */}
+          {}
           {[
             { count: countOk,    label: 'в наличии', color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
             { count: countEmpty, label: 'нет на складе', color: '#ef4444', bg: 'rgba(239,68,68,0.15)' },
@@ -150,7 +149,7 @@ export default function WarehouseInfoPage() {
             </div>
           ))}
 
-          {/* live badge */}
+          {}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(16,185,129,0.1)', border: '1px solid #10b981', borderRadius: 20, padding: '2px 10px' }}>
             <span style={{ position: 'relative', width: 8, height: 8, display: 'inline-block' }}>
               <span style={{ position: 'absolute', inset: 0, borderRadius: '50%', background: '#10b981', animation: 'ping 1.5s cubic-bezier(0,0,0.2,1) infinite', opacity: 0.75 }}/>
@@ -171,7 +170,7 @@ export default function WarehouseInfoPage() {
         </div>
       </div>
 
-      {/* ── Content ── */}
+      {}
       {error && (
         <div style={{ background: '#7f1d1d', color: '#fca5a5', padding: '8px 16px', fontSize: 15, flexShrink: 0 }}>{error}</div>
       )}
@@ -182,7 +181,7 @@ export default function WarehouseInfoPage() {
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#475569', fontSize: 16 }}>Нет данных</div>
       ) : (
         <>
-        {/* ── Available products (full cards, takes remaining space) ── */}
+        {}
         <div style={{
           flex: 1,
           display: 'grid',
@@ -216,23 +215,23 @@ export default function WarehouseInfoPage() {
                 position: 'relative',
                 minHeight: 0,
               }}>
-                {/* colored top strip */}
+                {}
                 <div style={{ height: 4, background: cfg.top, flexShrink: 0 }}/>
 
                 <div style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: '8px 12px 10px', minHeight: 0 }}>
-                  {/* badge */}
+                  {}
                   <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0, marginBottom: 5 }}>
                     <span style={{ background: cfg.badge, color: 'white', borderRadius: 20, padding: '2px 10px', fontSize: 18, fontWeight: 700 }}>
                       {cfg.label}
                     </span>
                   </div>
 
-                  {/* product name */}
+                  {}
                   <div style={{ fontWeight: 700, fontSize: 23, color: '#1e293b', lineHeight: 1.25, flexShrink: 0, marginBottom: 6, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
                     {baseName}
                   </div>
 
-                  {/* sizes or big number */}
+                  {}
                   {hasSizes ? (
                     <div style={{ flex: 1, overflow: 'hidden', marginBottom: 6 }}>
                       <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -263,7 +262,7 @@ export default function WarehouseInfoPage() {
                     </div>
                   )}
 
-                  {/* footer */}
+                  {}
                   <div style={{ flexShrink: 0 }}>
                     {hasSizes && (
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 17, marginBottom: 4 }}>
@@ -285,7 +284,7 @@ export default function WarehouseInfoPage() {
           })}
         </div>
 
-        {/* ── Out of stock products (compact strip, fixed small height) ── */}
+        {}
         {emptyGroups.length > 0 && (
           <div style={{
             flexShrink: 0,

@@ -142,26 +142,11 @@ const EditCompyuter = forwardRef(({ program }: Props, ref) => {
 
     const erroMessage = 'Обязательное поле';
 
-    // if (!inputSealNumberRef.current?.value) {
-    //   setSealNumber({ error: erroMessage })
-    //   toast.warning("Существует обязательное поле.")
-    //   return
-    // }
     if (!inputUserRef.current?.value) {
       setUser({ error: erroMessage });
       toast.warning('Существует обязательное поле.');
       return;
     }
-    // if (!inputIPAddresRef.current?.value) {
-    //   setIpAddressId({ error: erroMessage })
-    //   toast.warning("Существует обязательное поле.")
-    //   return
-    // }
-    // if (!inputMacAddresRef.current?.value) {
-    //   setMacAddressId({ error: erroMessage })
-    //   toast.warning("Существует обязательное поле.")
-    //   return
-    // }
 
     const formData = {
       seal_number: seal_number.value,
@@ -223,7 +208,7 @@ const EditCompyuter = forwardRef(({ program }: Props, ref) => {
     <>
       <div className="grid grid-cols-1 sm:grid-cols-4">
         <div className="col-span-4">
-          {/* <!-- Input Fields --> */}
+          {}
           <div className="">
             <div className="flex justify-between border-b border-stroke p-4 dark:border-strokedark">
               <h3 className="font-medium text-black dark:text-white">
@@ -233,7 +218,7 @@ const EditCompyuter = forwardRef(({ program }: Props, ref) => {
             </div>
             {data ? (
               <div>
-                {/* {selectedCompyuterId != null ? */}
+                {}
                 <form onSubmit={handlarData} className="p-5 py-3 pb-5">
                   <h1 className=" pb-4 font-semibold">Основные параметры</h1>
                   <div className="grid sm:grid-cols-12 gap-4 border-b pb-5">
@@ -571,7 +556,6 @@ const EditCompyuter = forwardRef(({ program }: Props, ref) => {
                         onChange={(e) =>
                           setSealNumber({ value: e.target.value })
                         }
-                        // ref={inputSealNumberRef}
                         placeholder="Номер пломбы"
                         className={`w-full rounded-md  bg-transparent py-2 px-3 text-black outline-none transition focus:border-primary active:border-primary disabled:cursor-default disabled:bg-whiter dark:border-form-strokedark dark:bg-form-input dark:text-white dark:focus:border-primary ${
                           seal_number.error ? 'border-red' : 'border-stroke'
@@ -590,7 +574,6 @@ const EditCompyuter = forwardRef(({ program }: Props, ref) => {
                       </label>
                       <input
                         type="text"
-                        // ref={inputIPAddresRef}
                         defaultValue={compyuterDetailData?.ipadresss}
                         onChange={(e) =>
                           setIpAddressId({ value: e.target.value })
@@ -614,7 +597,6 @@ const EditCompyuter = forwardRef(({ program }: Props, ref) => {
                       <input
                         type="text"
                         defaultValue={compyuterDetailData?.mac_adress}
-                        // ref={inputMacAddresRef}
                         onChange={(e) =>
                           setMacAddressId({ value: e.target.value })
                         }

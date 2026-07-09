@@ -45,7 +45,7 @@ const AddCompyuter = () => {
       <div className="grid grid-cols-1 sm:grid-cols-4">
 
         <div className="col-span-4">
-          {/* <!-- Input Fields --> */}
+          {}
           <div className="rounded-sm border border-stroke bg-white shadow-default dark:border-strokedark dark:bg-boxdark">
 
 

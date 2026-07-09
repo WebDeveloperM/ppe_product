@@ -1,16 +1,14 @@
-// src/api/axios.ts yoki axios.js
 import axios from "axios";
-import { BASE_URL, EMPLOYEE_SERVICE_URL } from "../utils/urls"; // Backend bazaviy URL manzili
+import { BASE_URL, EMPLOYEE_SERVICE_URL } from "../utils/urls";
 
 const axioss = axios.create({
-    baseURL: BASE_URL, // Barcha so'rovlar shu URL dan boshlanadi
-    withCredentials: false, // Important for CORS requests
+    baseURL: BASE_URL,
+    withCredentials: false,
     headers: {
         'Accept': 'application/json',
     }
 });
 
-// Employee service uchun alohida axios instance
 export const employeeServiceAxios = axios.create({
     baseURL: EMPLOYEE_SERVICE_URL,
     withCredentials: false,
@@ -19,12 +17,11 @@ export const employeeServiceAxios = axios.create({
     }
 });
 
-// **Har bir so'rov oldidan tokenni qo'shish**
 axioss.interceptors.request.use(
     async (config) => {
-        const token = localStorage.getItem("token"); // Tokenni localStorage'dan olish
+        const token = localStorage.getItem("token");
         if (token) {
-            config.headers.Authorization = `Token ${token}`; // Headerga token qo'shish
+            config.headers.Authorization = `Token ${token}`;
         }
         return config;
     },
@@ -33,7 +30,6 @@ axioss.interceptors.request.use(
     }
 );
 
-// Employee service uchun token interceptor
 employeeServiceAxios.interceptors.request.use(
     async (config) => {
         const token = localStorage.getItem("token");
@@ -62,4 +58,4 @@ axioss.interceptors.response.use(
     }
 );
 
-export default axioss; // Instanceni eksport qilamiz
+export default axioss;

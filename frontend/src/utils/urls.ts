@@ -57,9 +57,5 @@ export const resolveEmployeeImageUrl = (value?: string | null) => {
 
 	return raw
 }
-//  export const BASE_URL = "http://127.0.0.1:8015/api/v1"
-//  export const BASE_IMAGE_URL = "http://127.0.0.1:8015"
-//export const BASE_URL = "https://inv.bnpz.uz/api/v1"
-//export const BASE_IMAGE_URL = "https://inv.bnpz.uz"
 
 

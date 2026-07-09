@@ -108,7 +108,6 @@ const SignaturePage = () => {
   const [signaturePoints, setSignaturePoints] = useState<{ x: number; y: number }[]>([]);
   const [validationError, setValidationError] = useState('');
 
-  // Fetch pending issue data
   useEffect(() => {
     if (!id) {
       setError('ID не найден');
@@ -160,7 +159,6 @@ const SignaturePage = () => {
     fetchCurrentUser();
   }, []);
 
-  // Countdown timer
   useEffect(() => {
     if (timeRemaining <= 0) return;
 
@@ -180,14 +178,12 @@ const SignaturePage = () => {
     return () => clearInterval(timer);
   }, [timeRemaining]);
 
-  // Format time for display
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  // Canvas setup
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -195,19 +191,16 @@ const SignaturePage = () => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Set canvas size
     const rect = canvas.getBoundingClientRect();
     canvas.width = rect.width;
     canvas.height = rect.height;
 
-    // Set drawing style
     ctx.strokeStyle = '#000';
     ctx.lineWidth = 2;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
   }, [pendingData]);
 
-  // Get position from event (supports both mouse and touch)
   const getPosition = (e: React.MouseEvent | React.TouchEvent) => {
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
@@ -254,7 +247,6 @@ const SignaturePage = () => {
     ctx.lineTo(pos.x, pos.y);
     ctx.stroke();
     setHasSignature(true);
-    // Sample every 3rd point to avoid too many points
     setSignaturePoints((prev) => {
       if (prev.length % 3 === 0) {
         return [...prev, pos];
@@ -284,9 +276,7 @@ const SignaturePage = () => {
     return canvas.toDataURL('image/png');
   };
 
-  // Validate signature to ensure it's not empty
   const validateSignature = (): { valid: boolean; error?: string } => {
-    // Basic check - minimum points required
     if (!hasSignature || signaturePoints.length < 5) {
       return { valid: false, error: 'Подпись слишком короткая' };
     }
@@ -300,7 +290,6 @@ const SignaturePage = () => {
       return;
     }
 
-    // Validate signature
     const validation = validateSignature();
     if (!validation.valid) {
       setValidationError(validation.error || 'Недействительная подпись');
@@ -395,7 +384,7 @@ const SignaturePage = () => {
   return (
     <div className="min-h-screen bg-slate-100 p-4">
       <div className="mx-auto max-w-2xl">
-        {/* Timer */}
+        {}
         <div className="mb-4 rounded-lg bg-white p-4 shadow text-center">
           <div className="text-sm text-gray-500 mb-1">Оставшееся время</div>
           <div className={`text-4xl font-bold ${timeClass}`}>
@@ -403,11 +392,11 @@ const SignaturePage = () => {
           </div>
         </div>
 
-        {/* Employee info */}
+        {}
         <div className="mb-4 rounded-lg bg-white p-4 shadow">
           <h2 className="mb-3 text-lg font-semibold border-b pb-2">Сотрудник</h2>
           <div className="flex gap-4">
-            {/* Base image */}
+            {}
             <div className="flex-shrink-0">
               {employeeBaseImageUrl ? (
                 <img
@@ -434,7 +423,7 @@ const SignaturePage = () => {
                 </div>
               )}
             </div>
-            {/* Employee details */}
+            {}
             <div className="flex-1">
               <div className="grid grid-cols-2 gap-2 text-sm">
                 <div className="text-gray-500">Фамилия:</div>
@@ -456,7 +445,7 @@ const SignaturePage = () => {
           </div>
         </div>
 
-        {/* Products list */}
+        {}
         <div className="mb-4 rounded-lg bg-white p-4 shadow">
           <h2 className="mb-3 text-lg font-semibold border-b pb-2">Средства защиты</h2>
           <div className="space-y-2">
@@ -484,7 +473,7 @@ const SignaturePage = () => {
           </div>
         </div>
 
-        {/* Signature area */}
+        {}
         <div className="mb-4 rounded-lg bg-white p-4 shadow">
           <h2 className="mb-3 text-lg font-semibold border-b pb-2">
             {signatureStage === 'employee' ? 'Подпись сотрудника' : 'Подпись кладовщика'}
@@ -575,7 +564,7 @@ const SignaturePage = () => {
           </div>
         </div>
 
-        {/* Submit button */}
+        {}
         <div className="flex gap-3">
           <button
             type="button"

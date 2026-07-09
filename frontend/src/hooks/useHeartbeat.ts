@@ -7,7 +7,6 @@ const HEARTBEAT_INTERVAL_MS = 20_000
 function sendBeaconLogout() {
   const token = localStorage.getItem('token')
   if (!token) return
-  // fetch with keepalive fires even as the page unloads
   fetch(`${BASE_URL}/users/logout/`, {
     method: 'POST',
     headers: { Authorization: `Token ${token}` },

@@ -36,7 +36,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 6060,
-    host: '0.0.0.0', // Tashqi kirish uchun ochish
+    host: '0.0.0.0',
     proxy: {
       '/api': {
         target: backendTarget,

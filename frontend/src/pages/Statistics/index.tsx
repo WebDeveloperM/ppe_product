@@ -72,12 +72,10 @@ const StatisticsPage = () => {
   const [appliedToDate, setAppliedToDate] = useState('');
   const [stats, setStats] = useState<StatisticsResponse | null>(null);
 
-  // Filters for main statistics table
   const [productFilter, setProductFilter] = useState('');
   const [sizeFilter, setSizeFilter] = useState('');
   const [showFilters, setShowFilters] = useState(false);
 
-  // Expanded groups state
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
 
   const fetchStats = async (range?: { from: string; to: string }) => {
@@ -87,7 +85,6 @@ const StatisticsPage = () => {
       const params = new URLSearchParams();
       if (effectiveFrom) params.append('from', effectiveFrom);
       if (effectiveTo) params.append('to', effectiveTo);
-      // Cache-bust so low_stock_threshold changes elsewhere always show up
       params.append('_t', String(Date.now()));
 
       const query = params.toString();
@@ -115,7 +112,6 @@ const StatisticsPage = () => {
     fetchStats(nextRange);
   }, [fromDate, toDate]);
 
-  // Refetch when user returns to this tab so updated low_stock_threshold is reflected
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
@@ -128,27 +124,22 @@ const StatisticsPage = () => {
 
   const rows = useMemo(() => stats?.rows ?? [], [stats]);
 
-  // Extract unique product base names (without size) for filter dropdown
   const productOptions = useMemo(() => {
     const baseNames = rows.map((row) => {
-      // Extract base name before "(Размер" or just use full name
       const match = row.product_name.match(/^(.+?)\s*\(Размер/);
       return match ? match[1].trim() : row.product_name;
     });
     return Array.from(new Set(baseNames)).sort((a, b) => a.localeCompare(b, 'ru'));
   }, [rows]);
 
-  // Filter rows based on selected filters
   const filteredRows = useMemo(() => {
     return rows.filter((row) => {
-      // Filter by product base name
       if (productFilter) {
         const match = row.product_name.match(/^(.+?)\s*\(Размер/);
         const baseName = match ? match[1].trim() : row.product_name;
         if (baseName.toLowerCase() !== productFilter.toLowerCase()) return false;
       }
 
-      // Filter by size
       if (sizeFilter) {
         const sizeMatch = row.product_name.match(/\(Размер\s*([^)]+)\)/i);
         const size = sizeMatch ? sizeMatch[1].trim().toLowerCase() : '';
@@ -159,7 +150,6 @@ const StatisticsPage = () => {
     });
   }, [rows, productFilter, sizeFilter]);
 
-  // Group filtered rows by base product name
   type GroupedProduct = {
     baseName: string;
     rows: StatisticsRow[];
@@ -358,10 +348,10 @@ const StatisticsPage = () => {
       <Breadcrumb pageName="Статистика" />
 
       <div className="rounded-sm border border-stroke bg-white p-5 shadow-default dark:border-strokedark dark:bg-boxdark">
-        {/* Filters row - collapsible */}
+        {}
 
 
-        {/* Expand/Collapse controls and Filter button */}
+        {}
         <div className="mb-2 flex items-center justify-between">
           <div className="flex gap-2">
             {groupedProducts.some((g) => g.rows.length > 1) && (
@@ -399,7 +389,7 @@ const StatisticsPage = () => {
 
         {showFilters && (
           <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-            {/* Left side: Product and Size filters */}
+            {}
             <div className="flex flex-2 flex-col gap-3 md:flex-row md:items-end">
               <div className="md:w-60">
                 <select
@@ -438,7 +428,7 @@ const StatisticsPage = () => {
               )}
             </div>
 
-            {/* Right side: Date filters */}
+            {}
             <div className="flex flex-col gap-3 md:flex-row md:items-end">
               <div className="md:w-48">
                 <label className="mb-1 block text-sm font-medium">С даты</label>
@@ -488,7 +478,7 @@ const StatisticsPage = () => {
 
                   return (
                     <Fragment key={`group-${group.baseName}`}>
-                      {/* Group header row */}
+                      {}
                       <tr
                         className={`border-b border-stroke ${hasMultipleSizes ? 'cursor-pointer hover:bg-slate-50' : ''}`}
                         onClick={() => hasMultipleSizes && toggleGroup(group.baseName)}
@@ -538,7 +528,7 @@ const StatisticsPage = () => {
                         <td className={`px-3 py-2 ${isGroupLowStock ? 'bg-red-50 font-semibold text-red-700' : ''}`}>{group.totals.remaining}</td>
                       </tr>
 
-                      {/* Expanded size rows */}
+                      {}
                       {hasMultipleSizes && isExpanded && group.rows.map((row) => {
                         const sizeMatch = row.product_name.match(/\(Размер\s*([^)]+)\)/i);
                         const size = sizeMatch ? sizeMatch[1].trim() : '-';

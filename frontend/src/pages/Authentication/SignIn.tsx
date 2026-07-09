@@ -654,7 +654,7 @@ const SignIn: React.FC = () => {
             <div className="py-17.5 px-26 text-center">
               <a className="inline-block" href='https://bnpz.uz' target='_blank'>
                 <img className="w-[120px] mb-2" src={Logo} alt="Logo" />
-                {/* <img className="dark:hidden" src={LogoDark} alt="Logo" /> */}
+                {}
               </a>
 
               <p className="2xl:px-20 text-4xl mb-2">
@@ -855,14 +855,9 @@ const SignIn: React.FC = () => {
                   </button>
                 </div>
 
-                {/* <div className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                  Прямой вход через Face ID отключен из соображений безопасности. Для входа используйте логин и пароль, а затем подтвердите личность через Face ID.
-                </div> */}
+                {}
 
-                {/* <a href='https://t.me/marufshabonov1514' target='_blank' className="flex w-full items-center justify-center gap-3.5 rounded-lg border border-stroke bg-gray p-4 hover:bg-opacity-50 dark:border-strokedark dark:bg-meta-4 dark:hover:bg-opacity-50">
-                  <FaKey className='text-primary' />
-                  Получить логин и пароль
-                </a> */}
+                {}
 
               </form>
             </div>

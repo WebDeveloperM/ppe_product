@@ -20,14 +20,13 @@
 }
 
 @layer utilities {
-  /* Chrome, Safari and Opera */
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }
 
   .no-scrollbar {
-    -ms-overflow-style: none; /* IE and Edge */
-    scrollbar-width: none; /* Firefox */
+    -ms-overflow-style: none;
+    scrollbar-width: none;
   }
 
   .chat-height {
@@ -38,7 +37,6 @@
   }
 }
 
-/* third-party libraries CSS */
 
 .tableCheckbox:checked ~ div span {
   @apply opacity-100;
@@ -262,18 +260,13 @@ span.flatpickr-weekday,
 }
 
 
-/* Pagination Container */
 .p-paginator {
   display: flex;
   justify-content: center;
   margin-top: 15px;
-  /* background: #f8f9fa; */
   padding: 5px;
-  /* border-radius: 8px;
-  border: 1px solid #c8c5c4; */
 }
 
-/* Page Buttons */
 .p-paginator .p-paginator-pages .p-paginator-page {
   margin: 0 5px;
   padding: 5px 10px;
@@ -286,20 +279,17 @@ span.flatpickr-weekday,
   transition: background 0.2s, color 0.2s;
 }
 
-/* Active Page */
 .p-paginator .p-paginator-pages .p-paginator-page.p-highlight {
   background: #007bff;
   color: white;
   border: 1px solid #007bff;
 }
 
-/* Hover Effect */
 .p-paginator .p-paginator-pages .p-paginator-page:not(.p-highlight):hover {
   background: #e9ecef;
   color: black;
 }
 
-/* Navigation Arrows */
 .p-paginator .p-paginator-first, 
 .p-paginator .p-paginator-prev, 
 .p-paginator .p-paginator-next, 
@@ -315,7 +305,6 @@ span.flatpickr-weekday,
   transition: background 0.2s, color 0.2s;
 }
 
-/* Navigation Arrows Hover */
 .p-paginator .p-paginator-first:hover, 
 .p-paginator .p-paginator-prev:hover, 
 .p-paginator .p-paginator-next:hover, 

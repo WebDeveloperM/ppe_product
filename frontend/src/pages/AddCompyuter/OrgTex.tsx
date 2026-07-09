@@ -29,13 +29,11 @@ type Props = {
 };
 const OrgTex = forwardRef(({ program, compyuterDetailData, setCompyuterDetailData }: Props, ref) => {
 
-    // const inputSealNumberRef = useRef<HTMLInputElement>(null);
     const inputUserRef = useRef<HTMLInputElement>(null);
     const inputIPAddresRef = useRef<HTMLInputElement>(null);
     const inputMacAddresRef = useRef<HTMLInputElement>(null);
     const [data, setData] = useState<TexnologyDataStructure | null>(null)
     const [localData, setLocalData] = useState("")
-    // const [isOptionSelected, setIsOptionSelected] = useState<boolean>(false);
     const [isSubmitted, setIsSubmitted] = useState<boolean | null>(false)
 
     const [openCopyTab, setOpenCopyTab] = useState(false);
@@ -44,7 +42,6 @@ const OrgTex = forwardRef(({ program, compyuterDetailData, setCompyuterDetailDat
 
     const [selectedCompyuterId, setSelectedCopyuterId] = useState<string | null>(null);
 
-    // All selected Texnology items
 
     const [seal_number, setSealNumber] = useState<{ value?: string, error?: string }>({});
     const [departament, setSelectedDepartment] = useState<number | null>(null);
@@ -86,7 +83,7 @@ const OrgTex = forwardRef(({ program, compyuterDetailData, setCompyuterDetailDat
     useEffect(() => {
         if (!jsonData || hasPosted) return;
 
-        setHasPosted(true); // faqat bir marta post qiladi
+        setHasPosted(true);
 
         axioss
             .post(`${BASE_URL}/add-computer-with-json/`, jsonData)
@@ -106,24 +103,8 @@ const OrgTex = forwardRef(({ program, compyuterDetailData, setCompyuterDetailDat
     }, [jsonData]);
 
 
-    // useEffect(() => {
-    //     if (!jsonData) return
 
-    //     axioss
-    //         .post(`${BASE_URL}/add-computer-with-json/`, jsonData)
-    //         .then((response) => {
-    //             console.log(response.data, "4444444444444444444");  
-    //             setCompyuterData(response.data);
-    //         })
-    //         .catch((err) => {
-    //             console.log(err.response.data.error, "555555555555");  
-    //             if (err.response.data.error == "Kompyuter obyektini yaratishda xatolik: UNIQUE constraint failed: base_compyuter.slug") {
-    //                 toast.warning("bunday user mavjud")
-    //                 return
-    //             }
-    //         });
 
-    // }, [jsonData])
 
     const handleFileChange = (info: any) => {
         const file = info.file.originFileObj;
@@ -282,7 +263,7 @@ const OrgTex = forwardRef(({ program, compyuterDetailData, setCompyuterDetailDat
             <div className="grid grid-cols-1 sm:grid-cols-4">
 
                 <div className="col-span-4">
-                    {/* <!-- Input Fields --> */}
+                    {}
                     <div className=" bg-white  dark:border-strokedark dark:bg-boxdark">
 
                         <div className="flex justify-between border-b items-center border-stroke py-4 px-6.5 dark:border-strokedark">
@@ -321,7 +302,7 @@ const OrgTex = forwardRef(({ program, compyuterDetailData, setCompyuterDetailDat
                                         {data && <CopyCompyuterSeleced label='Выберите компьютер' compyuterData={compyuterData} setSelectedCopyuterId={setSelectedCopyuterId} />}
                                     </div>
 
-                                    {/* {selectedCompyuterId != null ? */}
+                                    {}
                                     <form onSubmit={handlarData} className="p-5 py-3 pb-5">
                                         <h1 className='pb-4 pt-2 font-semibold'>Основные параметры</h1>
                                         <div className='grid sm:grid-cols-12 gap-4 border-b pb-5'>
@@ -458,7 +439,6 @@ const OrgTex = forwardRef(({ program, compyuterDetailData, setCompyuterDetailDat
                                                 <input
                                                     type="text"
                                                     onChange={(e) => setSealNumber({ value: e.target.value })}
-                                                    // ref={inputSealNumberRef}
                                                     placeholder="Номер пломбы"
                                                     className={`w-full rounded-md  bg-transparent py-2 px-3 text-black outline-none transition focus:border-primary active:border-primary disabled:cursor-default disabled:bg-whiter dark:border-form-strokedark dark:bg-form-input dark:text-white dark:focus:border-primary ${seal_number.error ? 'border-red' : "border-stroke"}`}
                                                 />
@@ -523,10 +503,7 @@ const OrgTex = forwardRef(({ program, compyuterDetailData, setCompyuterDetailDat
                                                 </label>
                                             </div>
 
-                                            {/* <button type='submit' className="flex items-center justify-center gap-4 rounded-md bg-meta-3 py-2 px-5 text-center font-medium text-white hover:bg-opacity-90 lg:px-5 xl:px-7" >
-                                                <TbCloudPlus />
-                                                Добовить
-                                            </button> */}
+                                            {}
 
                                         </div>
                                     </form>

@@ -117,6 +117,8 @@ export type InfoComputerData = {
     overdue_count?: number,
     all_compyuters_count?: number,
     all_worked_compyuters_count?: number,
+    exam_due_count?: number,
+    exam_overdue_count?: number,
 };
 
 

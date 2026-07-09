@@ -8,7 +8,6 @@ import { FaFileExcel } from 'react-icons/fa';
 import * as XLSX from 'xlsx-js-style';
 import { getStoredFeatureAccess, normalizeRole } from '../../utils/pageAccess';
 
-// ─── Types ───────────────────────────────────────────────────────────────────
 
 type DueSoonProduct = {
   id: number;
@@ -62,12 +61,10 @@ type DueSoonResponse = {
 
 type DueSoonTab = 'employees' | 'summary';
 
-// ─── Constants ───────────────────────────────────────────────────────────────
 
 const MONTH_OPTIONS = [1, 2, 3, 6, 12];
 const PAGE_SIZE = 50;
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
 
 const formatDateTime = (value?: string | null) => {
   if (!value) return '-';
@@ -92,7 +89,6 @@ const parsePageParam = (raw: string | null): number => {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : 1;
 };
 
-// ─── Pagination bar ───────────────────────────────────────────────────────────
 
 type PaginationProps = {
   page: number;
@@ -109,7 +105,6 @@ const PaginationBar = ({ page, totalPages, totalCount, pageSize, loading, onChan
   const from = (page - 1) * pageSize + 1;
   const to = Math.min(page * pageSize, totalCount);
 
-  // Page window: always show first, last, current ±2
   const pages: (number | '...')[] = [];
   const add = (n: number) => {
     if (n < 1 || n > totalPages) return;
@@ -175,7 +170,6 @@ const PaginationBar = ({ page, totalPages, totalCount, pageSize, loading, onChan
   );
 };
 
-// ─── Page component ───────────────────────────────────────────────────────────
 
 const DueSoonPage = () => {
   const navigate = useNavigate();
@@ -185,23 +179,19 @@ const DueSoonPage = () => {
 
   const [activeTab, setActiveTab] = useState<DueSoonTab>('employees');
 
-  // Filter state — read initial values from URL
   const [dueMonths, setDueMonths] = useState<number>(() => parseMonthParam(searchParams.get('dueMonths')));
   const [selectedProductId, setSelectedProductId] = useState<string>(() => searchParams.get('productId') || '');
   const [search, setSearch] = useState<string>(() => searchParams.get('search') || '');
   const [page, setPage] = useState<number>(() => parsePageParam(searchParams.get('page')));
 
-  // Debounced search value — API fires only 500ms after typing stops
   const [debouncedSearch, setDebouncedSearch] = useState<string>(() => searchParams.get('search') || '');
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // AbortController ref — cancels the previous in-flight request when params change
   const abortRef = useRef<AbortController | null>(null);
 
   const [loading, setLoading] = useState<boolean>(true);
   const [payload, setPayload] = useState<DueSoonResponse | null>(null);
 
-  // ── Handlers ──────────────────────────────────────────────────────────────
 
   const handleSearchChange = (value: string) => {
     setSearch(value);
@@ -222,7 +212,6 @@ const DueSoonPage = () => {
     setPage(1);
   };
 
-  // ── Sync URL ──────────────────────────────────────────────────────────────
 
   useEffect(() => {
     const next = new URLSearchParams();
@@ -233,10 +222,8 @@ const DueSoonPage = () => {
     setSearchParams(next, { replace: true });
   }, [dueMonths, debouncedSearch, selectedProductId, page, setSearchParams]);
 
-  // ── Fetch ─────────────────────────────────────────────────────────────────
 
   useEffect(() => {
-    // Cancel previous request
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -256,12 +243,10 @@ const DueSoonPage = () => {
         });
         setPayload(response.data as DueSoonResponse);
       } catch (error: any) {
-        // Ignore cancelled requests — a new one is already in flight
         if (error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED') return;
         const backendError = error?.response?.data?.error;
         toast.error(backendError || 'Не удалось загрузить список по срокам СИЗ');
       } finally {
-        // Only clear loading when THIS request wasn't aborted
         if (!controller.signal.aborted) {
           setLoading(false);
         }
@@ -275,12 +260,10 @@ const DueSoonPage = () => {
     };
   }, [dueMonths, page, debouncedSearch, selectedProductId]);
 
-  // Cleanup debounce timer on unmount
   useEffect(() => () => {
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
   }, []);
 
-  // ── Derived values ────────────────────────────────────────────────────────
 
   const totalCount = payload?.total_count ?? 0;
   const totalPages = payload?.total_pages ?? 1;
@@ -291,10 +274,8 @@ const DueSoonPage = () => {
     [totalCount],
   );
 
-  // Summary comes pre-built from backend (covers ALL filtered rows, not just this page)
   const summaryRows = useMemo<DueSoonSummaryRow[]>(() => payload?.summary ?? [], [payload?.summary]);
 
-  // ── Excel export ──────────────────────────────────────────────────────────
 
   const exportDueSoonToExcel = () => {
     const detailRows = payload?.results || [];
@@ -370,7 +351,6 @@ const DueSoonPage = () => {
     }
   };
 
-  // ── Render ────────────────────────────────────────────────────────────────
 
   const results = payload?.results ?? [];
 
@@ -380,7 +360,7 @@ const DueSoonPage = () => {
 
       <div className="rounded-sm border border-stroke bg-white p-5 shadow-default dark:border-strokedark dark:bg-boxdark">
 
-        {/* ── Header ── */}
+        {}
         <div className="mb-5 flex flex-col gap-3 border-b border-stroke pb-4 md:flex-row md:items-start md:justify-between dark:border-strokedark">
           <div>
             <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
@@ -410,7 +390,7 @@ const DueSoonPage = () => {
           </div>
         </div>
 
-        {/* ── Filters ── */}
+        {}
         <div className="mb-5 grid gap-3 lg:grid-cols-4">
           <label className="flex flex-col gap-1 text-sm text-slate-600 dark:text-slate-300">
             Период
@@ -452,7 +432,7 @@ const DueSoonPage = () => {
           </label>
         </div>
 
-        {/* ── Tabs ── */}
+        {}
         <div className="mb-4 flex flex-wrap gap-2 border-b border-stroke pb-3 dark:border-strokedark">
           {(['employees', 'summary'] as DueSoonTab[]).map((tab) => (
             <button
@@ -470,7 +450,7 @@ const DueSoonPage = () => {
           ))}
         </div>
 
-        {/* ── Content ── */}
+        {}
         {loading ? (
           <div className="py-10 text-center text-sm text-slate-500">Загрузка...</div>
 

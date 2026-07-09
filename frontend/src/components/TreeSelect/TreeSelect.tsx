@@ -25,14 +25,14 @@ const TreeSelectComponent: React.FC<TreeSelectComponentProps> = ({
     const treeData = useMemo(() => {
         const workerData = data
         if (!workerData || Object.keys(workerData).length === 0) {
-            return [] // Agar ma'lumot bo'lmasa, bo'sh array qaytariladi
+            return []
         }
         return Object.entries(workerData).map(([category, items]) => ({
             title: category,
             value: category,
             key: category,
             children: items.map((item: any) => ({
-                title: item.nameUz, // Tilga qarab nomni tanlash
+                title: item.nameUz,
                 value: item.id,
                 key: item.id,
             })),
@@ -47,7 +47,6 @@ const TreeSelectComponent: React.FC<TreeSelectComponentProps> = ({
             .map((item) => {
                 if (typeof item == "string" && workerData) {
                     Object.entries(workerData).forEach(([category, value]) => {
-                        // @ts-ignore
                         if (category === item.toString()) item = value.map((child) => child.id)
                     })
                 }
@@ -76,72 +75,11 @@ export default TreeSelectComponent
 
 
 
-// import React, { useState } from 'react';
-// import { TreeSelect } from 'antd';
 
-// const { SHOW_PARENT } = TreeSelect;
 
-// const treeData = [
-//   {
-//     title: 'Node1',
-//     value: '0',
-//     key: '0',
-//     children: [
-//       {
-//         title: 'Child Node1',
-//         value: '0-1',
-//         key: '0-0-0',
-//       },
-//     ],
-//   },
-//   {
-//     title: 'Node2',
-//     value: '0-1',
-//     key: '0-1',
-//     children: [
-//       {
-//         title: 'Child Node3',
-//         value: '0-1-0',
-//         key: '0-1-0',
-//       },
-//       {
-//         title: 'Child Node4',
-//         value: '0-1-1',
-//         key: '0-1-1',
-//       },
-//       {
-//         title: 'Child Node5',
-//         value: '0-1-2',
-//         key: '0-1-2',
-//       },
-//     ],
-//   },
-// ];
 
-// const TreeSelectComponent: React.FC = () => {
-//   const [value, setValue] = useState(['0-0-0']);
-//     console.log(value, "111111");
     
-//   const onChange = (newValue: string[]) => {
-//     console.log('onChange ', newValue);
-//     setValue(newValue);
 
-//   };
 
-//   const tProps = {
-//     treeData,
-//     value,
-//     className: "mt-2",
-//     onChange,
-//     treeCheckable: true,
-//     showCheckedStrategy: SHOW_PARENT,
-//     placeholder: 'Please select',
-//     style: {
-//       width: '100%',
-//     },
-//   };
 
-//   return <TreeSelect {...tProps} />;
-// };
 
-// export default TreeSelectComponent;

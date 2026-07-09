@@ -13,6 +13,8 @@ type PositionOption = {
   employee_count: number;
   department_id: number | null;
   department_name: string;
+  section_id: number | null;
+  section_name: string;
 };
 
 type DepartmentOption = {
@@ -33,6 +35,8 @@ type DepartmentPPERule = {
   id: number;
   department_service_id?: number | null;
   department_name?: string;
+  section_service_id?: number | null;
+  section_name?: string;
   position_name: string;
   ppeproduct: number;
   ppeproduct_name: string;
@@ -47,6 +51,8 @@ type DepartmentPPERuleGroup = {
   key: string;
   department_service_id: number | null;
   department_name: string;
+  section_service_id: number | null;
+  section_name: string;
   position_name: string;
   items: DepartmentPPERule[];
 };
@@ -55,6 +61,8 @@ type DepartmentPPERuleTableRow = {
   key: string;
   department_service_id: number | null;
   department_name: string;
+  section_service_id: number | null;
+  section_name: string;
   position_name: string;
   position_names: string[];
   ppeproduct_name: string;
@@ -63,12 +71,13 @@ type DepartmentPPERuleTableRow = {
   items: DepartmentPPERule[];
 };
 
-const normalizeRole = (rawRole: string | null): 'admin' | 'it_center' | 'warehouse_manager' | 'warehouse_staff' | 'user' => {
+const normalizeRole = (rawRole: string | null): 'admin' | 'it_center' | 'warehouse_manager' | 'warehouse_staff' | 'tb_manager' | 'user' => {
   const value = String(rawRole || '').trim().toLowerCase();
   if (value === 'admin' || value === 'админ') return 'admin';
   if (value === 'it_center' || value === 'it-center' || value === 'it center') return 'it_center';
   if (value === 'warehouse_manager' || value === 'складской менеджер') return 'warehouse_manager';
   if (value === 'warehouse_staff' || value === 'складской рабочий') return 'warehouse_staff';
+  if (value === 'tb_manager' || value === 'тб менеджер') return 'tb_manager';
   return 'user';
 };
 
@@ -138,6 +147,7 @@ const DepartmentPPERulePage = () => {
   const [productMonths, setProductMonths] = useState<Record<number, string>>({});
   const [productAllowed, setProductAllowed] = useState<Record<number, boolean>>({});
   const [departmentSearch, setDepartmentSearch] = useState('');
+  const [sectionSearch, setSectionSearch] = useState('');
   const [positionSearch, setPositionSearch] = useState('');
   const [pickerDepartmentSearch, setPickerDepartmentSearch] = useState('');
   const [editingGroupKey, setEditingGroupKey] = useState<string | null>(null);
@@ -178,10 +188,18 @@ const DepartmentPPERulePage = () => {
     return String(rule.department_name || '').trim();
   };
 
-  const findExistingRule = (departmentId: number | null, positionName: string, ppeproductId: number) => {
+  const getRuleSectionName = (rule: DepartmentPPERule) => String(rule.section_name || '').trim();
+
+  const findExistingRule = (
+    departmentId: number | null,
+    sectionId: number | null,
+    positionName: string,
+    ppeproductId: number,
+  ) => {
     const normalizedPositionName = positionName.trim().toLowerCase();
     return rules.find((rule) => (
       (rule.department_service_id ?? null) === departmentId
+      && (rule.section_service_id ?? null) === sectionId
       && rule.position_name.trim().toLowerCase() === normalizedPositionName
       && rule.ppeproduct === ppeproductId
     ));
@@ -224,17 +242,21 @@ const DepartmentPPERulePage = () => {
 
   const filteredRules = useMemo(() => {
     const normalizedDepartmentSearch = departmentSearch.trim().toLowerCase();
+    const normalizedSectionSearch = sectionSearch.trim().toLowerCase();
     const normalizedPositionSearch = positionSearch.trim().toLowerCase();
 
     return rules
       .filter((rule) => {
         const resolvedDepartmentName = getRuleDepartmentName(rule);
+        const resolvedSectionName = getRuleSectionName(rule);
         const matchesDepartment = !normalizedDepartmentSearch
           || resolvedDepartmentName.toLowerCase().includes(normalizedDepartmentSearch);
+        const matchesSection = !normalizedSectionSearch
+          || resolvedSectionName.toLowerCase().includes(normalizedSectionSearch);
         const matchesPosition = !normalizedPositionSearch
           || rule.position_name.toLowerCase().includes(normalizedPositionSearch);
 
-        return matchesDepartment && matchesPosition;
+        return matchesDepartment && matchesSection && matchesPosition;
       })
       .sort((left, right) => {
         const leftHasDepartmentId = left.department_service_id !== null && left.department_service_id !== undefined;
@@ -260,6 +282,11 @@ const DepartmentPPERulePage = () => {
           return departmentCompare;
         }
 
+        const sectionCompare = getRuleSectionName(left).localeCompare(getRuleSectionName(right), 'ru');
+        if (sectionCompare !== 0) {
+          return sectionCompare;
+        }
+
         const positionCompare = left.position_name.localeCompare(right.position_name, 'ru');
         if (positionCompare !== 0) {
           return positionCompare;
@@ -267,7 +294,7 @@ const DepartmentPPERulePage = () => {
 
         return left.ppeproduct_name.localeCompare(right.ppeproduct_name, 'ru');
       });
-  }, [departmentOrderMap, departmentSearch, positionSearch, rules]);
+  }, [departmentOrderMap, departmentSearch, sectionSearch, positionSearch, rules]);
 
   const filteredDepartmentTree = useMemo(() => {
     const normalizedSearch = pickerDepartmentSearch.trim().toLowerCase();
@@ -284,7 +311,9 @@ const DepartmentPPERulePage = () => {
     filteredRules.forEach((rule) => {
       const departmentName = getRuleDepartmentName(rule);
       const departmentId = rule.department_service_id ?? null;
-      const groupKey = `${departmentId ?? 'none'}:${departmentName}:${rule.position_name}`;
+      const sectionName = getRuleSectionName(rule);
+      const sectionId = rule.section_service_id ?? null;
+      const groupKey = `${departmentId ?? 'none'}:${departmentName}:${sectionId ?? 'none'}:${sectionName}:${rule.position_name}`;
       const existingGroup = groups.get(groupKey);
 
       if (existingGroup) {
@@ -296,6 +325,8 @@ const DepartmentPPERulePage = () => {
         key: groupKey,
         department_service_id: departmentId,
         department_name: departmentName,
+        section_service_id: sectionId,
+        section_name: sectionName,
         position_name: rule.position_name,
         items: [rule],
       });
@@ -315,11 +346,13 @@ const DepartmentPPERulePage = () => {
     groupedRules.forEach((group) => {
       const departmentName = group.department_name;
       const departmentId = group.department_service_id ?? null;
+      const sectionName = group.section_name;
+      const sectionId = group.section_service_id ?? null;
       const rulesSignature = [...group.items]
         .sort((left, right) => left.ppeproduct - right.ppeproduct)
         .map((rule) => `${rule.ppeproduct}:${rule.is_allowed ? '1' : '0'}:${rule.renewal_months}`)
         .join('|');
-      const rowKey = `${departmentId ?? 'none'}:${departmentName}:${rulesSignature}`;
+      const rowKey = `${departmentId ?? 'none'}:${departmentName}:${sectionId ?? 'none'}:${sectionName}:${rulesSignature}`;
       const existingRow = rowMap.get(rowKey);
 
       if (existingRow) {
@@ -339,6 +372,8 @@ const DepartmentPPERulePage = () => {
         key: rowKey,
         department_service_id: departmentId,
         department_name: departmentName,
+        section_service_id: sectionId,
+        section_name: sectionName,
         position_name: group.position_name,
         position_names: [group.position_name],
         ppeproduct_name: group.items.map((item) => item.ppeproduct_name).join(', '),
@@ -372,6 +407,11 @@ const DepartmentPPERulePage = () => {
         return departmentCompare;
       }
 
+      const sectionCompare = left.section_name.localeCompare(right.section_name, 'ru');
+      if (sectionCompare !== 0) {
+        return sectionCompare;
+      }
+
       return left.ppeproduct_name.localeCompare(right.ppeproduct_name, 'ru');
     });
   }, [departmentOrderMap, groupedRules]);
@@ -394,7 +434,7 @@ const DepartmentPPERulePage = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [departmentSearch, positionSearch, tableRowsPerPage]);
+  }, [departmentSearch, sectionSearch, positionSearch, tableRowsPerPage]);
 
   const editingTableRow = useMemo(
     () => tableRows.find((row) => row.key === editingTableRowKey) ?? null,
@@ -404,6 +444,7 @@ const DepartmentPPERulePage = () => {
   const isPositionOccupied = (position: PositionOption) => {
     return rules.some((rule) => {
       const isSameScope = (rule.department_service_id ?? null) === (position.department_id ?? null)
+        && (rule.section_service_id ?? null) === (position.section_id ?? null)
         && rule.position_name.trim().toLowerCase() === position.position_name.trim().toLowerCase();
 
       if (!isSameScope) {
@@ -413,6 +454,7 @@ const DepartmentPPERulePage = () => {
       if (editingTableRow !== null) {
         return !editingTableRow.items.some((editingRule) => (
           (editingRule.department_service_id ?? null) === (position.department_id ?? null)
+          && (editingRule.section_service_id ?? null) === (position.section_id ?? null)
           && editingRule.position_name.trim().toLowerCase() === position.position_name.trim().toLowerCase()
         ));
       }
@@ -438,14 +480,18 @@ const DepartmentPPERulePage = () => {
   const isAllVisibleGroupsSelected = paginatedTableRows.length > 0
     && paginatedTableRows.every((group) => selectedGroupKeys.includes(group.key));
 
+  const entryScopeLabel = (entry: PositionOption) => {
+    const scope = [entry.department_name, entry.section_name].filter(Boolean).join(' / ');
+    return scope ? `${entry.position_name} (${scope})` : entry.position_name;
+  };
+
   const positionButtonLabel = useMemo(() => {
     if (editingTableRow !== null) {
       return `Выбрано должностей: ${selectedPositionEntries.length}`;
     }
     if (editingGroup !== null) {
       if (selectedPositionEntries[0]) {
-        const entry = selectedPositionEntries[0];
-        return entry.department_name ? `${entry.position_name} (${entry.department_name})` : entry.position_name;
+        return entryScopeLabel(selectedPositionEntries[0]);
       }
       return 'Выберите должность';
     }
@@ -456,46 +502,26 @@ const DepartmentPPERulePage = () => {
       return 'Выберите цех и должность';
     }
     if (selectedPositionEntries.length === 1) {
-      const entry = selectedPositionEntries[0];
-      return entry.department_name ? `${entry.position_name} (${entry.department_name})` : entry.position_name;
+      return entryScopeLabel(selectedPositionEntries[0]);
     }
     return `Выбрано должностей: ${selectedPositionKeys.length}`;
   }, [editingGroup, editingTableRow, isAllPositionsSelected, selectedPositionEntries, selectedPositionKeys]);
 
-  const selectedPositionsByDepartment = useMemo(() => {
-    const groupedDepartments = new Map<string, { departmentName: string; positions: string[] }>();
-
-    selectedPositionEntries.forEach((entry) => {
-      const departmentName = entry.department_name || 'Без цеха';
-      const existingDepartment = groupedDepartments.get(departmentName);
-
-      if (existingDepartment) {
-        if (!existingDepartment.positions.includes(entry.position_name)) {
-          existingDepartment.positions.push(entry.position_name);
-        }
-        return;
-      }
-
-      groupedDepartments.set(departmentName, {
-        departmentName,
-        positions: [entry.position_name],
-      });
-    });
-
-    return Array.from(groupedDepartments.values())
-      .map((entry) => ({
-        ...entry,
-        positions: [...entry.positions].sort((left, right) => left.localeCompare(right, 'ru')),
-      }))
-      .sort((left, right) => left.departmentName.localeCompare(right.departmentName, 'ru'));
-  }, [selectedPositionEntries]);
-
   const selectedPositionDepartmentPairs = useMemo(
-    () => selectedPositionsByDepartment.flatMap((department: { departmentName: string; positions: string[] }) => department.positions.map((positionName: string) => ({
-      departmentName: department.departmentName,
-      positionName,
-    }))),
-    [selectedPositionsByDepartment],
+    () => [...selectedPositionEntries]
+      .sort((left, right) => {
+        const departmentCompare = (left.department_name || '').localeCompare(right.department_name || '', 'ru');
+        if (departmentCompare !== 0) return departmentCompare;
+        const sectionCompare = (left.section_name || '').localeCompare(right.section_name || '', 'ru');
+        if (sectionCompare !== 0) return sectionCompare;
+        return left.position_name.localeCompare(right.position_name, 'ru');
+      })
+      .map((entry) => ({
+        departmentName: entry.department_name || 'Без цеха',
+        sectionName: entry.section_name || 'Без отдела',
+        positionName: entry.position_name,
+      })),
+    [selectedPositionEntries],
   );
 
   const productsForBulkEdit = useMemo(
@@ -633,7 +659,7 @@ const DepartmentPPERulePage = () => {
       if (editingTableRow !== null) {
         const existingRulesByScopeAndProduct = new Map<string, DepartmentPPERule>(
           editingTableRow.items.map((rule) => [
-            `${rule.department_service_id ?? 'none'}:${rule.position_name.trim().toLowerCase()}:${rule.ppeproduct}`,
+            `${rule.department_service_id ?? 'none'}:${rule.section_service_id ?? 'none'}:${rule.position_name.trim().toLowerCase()}:${rule.ppeproduct}`,
             rule,
           ]),
         );
@@ -645,7 +671,7 @@ const DepartmentPPERulePage = () => {
 
         const selectedEntriesByScope = new Map<string, PositionOption>(
           selectedPositionEntries.map((entry) => [
-            `${entry.department_id ?? 'none'}:${entry.position_name.trim().toLowerCase()}`,
+            `${entry.department_id ?? 'none'}:${entry.section_id ?? 'none'}:${entry.position_name.trim().toLowerCase()}`,
             entry,
           ]),
         );
@@ -654,7 +680,7 @@ const DepartmentPPERulePage = () => {
         const createRequests: Promise<any>[] = [];
 
         selectedPositionEntries.forEach((entry) => {
-          const scopeKey = `${entry.department_id ?? 'none'}:${entry.position_name.trim().toLowerCase()}`;
+          const scopeKey = `${entry.department_id ?? 'none'}:${entry.section_id ?? 'none'}:${entry.position_name.trim().toLowerCase()}`;
           const missingProductRules: Array<{ ppeproduct: number; renewal_months: number; is_allowed: boolean }> = [];
 
           normalizedProductRules.forEach((productRule) => {
@@ -664,6 +690,8 @@ const DepartmentPPERulePage = () => {
                 axioss.put(`/settings/ppe-department-rules/${existingRule.id}/`, {
                   department_service_id: entry.department_id,
                   department_name: entry.department_name,
+                  section_service_id: entry.section_id,
+                  section_name: entry.section_name,
                   position_name: entry.position_name,
                   ppeproduct: productRule.ppeproduct,
                   is_allowed: productRule.is_allowed,
@@ -682,6 +710,8 @@ const DepartmentPPERulePage = () => {
                 position_entries: [{
                   department_service_id: entry.department_id,
                   department_name: entry.department_name,
+                  section_service_id: entry.section_id,
+                  section_name: entry.section_name,
                   position_name: entry.position_name,
                 }],
                 product_rules: missingProductRules,
@@ -693,7 +723,7 @@ const DepartmentPPERulePage = () => {
         const normalizedProductIds = new Set(normalizedProductRules.map((item) => item.ppeproduct));
         const deleteRequests = editingTableRow.items
           .filter((rule) => {
-            const scopeKey = `${rule.department_service_id ?? 'none'}:${rule.position_name.trim().toLowerCase()}`;
+            const scopeKey = `${rule.department_service_id ?? 'none'}:${rule.section_service_id ?? 'none'}:${rule.position_name.trim().toLowerCase()}`;
             return !selectedEntriesByScope.has(scopeKey) || !normalizedProductIds.has(rule.ppeproduct);
           })
           .map((rule) => axioss.delete(`/settings/ppe-department-rules/${rule.id}/`));
@@ -712,7 +742,7 @@ const DepartmentPPERulePage = () => {
         const deletedRuleIds = new Set(
           editingTableRow.items
             .filter((rule) => {
-              const scopeKey = `${rule.department_service_id ?? 'none'}:${rule.position_name.trim().toLowerCase()}`;
+              const scopeKey = `${rule.department_service_id ?? 'none'}:${rule.section_service_id ?? 'none'}:${rule.position_name.trim().toLowerCase()}`;
               return !selectedEntriesByScope.has(scopeKey) || !normalizedProductIds.has(rule.ppeproduct);
             })
             .map((rule) => rule.id),
@@ -738,6 +768,8 @@ const DepartmentPPERulePage = () => {
             return axioss.put(`/settings/ppe-department-rules/${existingRule.id}/`, {
               department_service_id: selectedEntry.department_id,
               department_name: selectedEntry.department_name,
+              section_service_id: selectedEntry.section_id,
+              section_name: selectedEntry.section_name,
               position_name: selectedEntry.position_name,
               ppeproduct: item.ppeproduct,
               is_allowed: item.is_allowed,
@@ -764,6 +796,8 @@ const DepartmentPPERulePage = () => {
               position_entries: [{
                 department_service_id: selectedEntry.department_id,
                 department_name: selectedEntry.department_name,
+                section_service_id: selectedEntry.section_id,
+                section_name: selectedEntry.section_name,
                 position_name: selectedEntry.position_name,
               }],
               product_rules: createPayload,
@@ -795,12 +829,14 @@ const DepartmentPPERulePage = () => {
           const missingProductRules: Array<{ ppeproduct: number; renewal_months: number; is_allowed: boolean }> = [];
 
           normalizedProductRules.forEach((productRule) => {
-            const existingRule = findExistingRule(entry.department_id ?? null, entry.position_name, productRule.ppeproduct);
+            const existingRule = findExistingRule(entry.department_id ?? null, entry.section_id ?? null, entry.position_name, productRule.ppeproduct);
             if (existingRule) {
               updateRequests.push(
                 axioss.put(`/settings/ppe-department-rules/${existingRule.id}/`, {
                   department_service_id: entry.department_id,
                   department_name: entry.department_name,
+                  section_service_id: entry.section_id,
+                  section_name: entry.section_name,
                   position_name: entry.position_name,
                   ppeproduct: productRule.ppeproduct,
                   is_allowed: productRule.is_allowed,
@@ -818,6 +854,8 @@ const DepartmentPPERulePage = () => {
                 position_entries: [{
                   department_service_id: entry.department_id,
                   department_name: entry.department_name,
+                  section_service_id: entry.section_id,
+                  section_name: entry.section_name,
                   position_name: entry.position_name,
                 }],
                 product_rules: missingProductRules,
@@ -867,6 +905,7 @@ const DepartmentPPERulePage = () => {
       .map((rule) => positions.find((position) => (
         position.position_name === rule.position_name
         && (position.department_id ?? null) === (rule.department_service_id ?? null)
+        && (position.section_id ?? null) === (rule.section_service_id ?? null)
       ))?.selection_key)
       .filter((selectionKey): selectionKey is string => Boolean(selectionKey));
 
@@ -895,14 +934,16 @@ const DepartmentPPERulePage = () => {
     }
 
     const matchedPosition = positions.find(
-      (position) => position.position_name === firstRule.position_name && (position.department_id ?? null) === (firstRule.department_service_id ?? null),
+      (position) => position.position_name === firstRule.position_name
+        && (position.department_id ?? null) === (firstRule.department_service_id ?? null)
+        && (position.section_id ?? null) === (firstRule.section_service_id ?? null),
     );
 
     setEditingGroupKey(group.key);
     setEditingTableRowKey(null);
     setSelectedPositionKeys([
       matchedPosition?.selection_key
-        || `${firstRule.department_service_id ?? 'none'}:${firstRule.position_name.toLowerCase().trim().replace(/\s+/g, '-')}`,
+        || `${firstRule.department_service_id ?? 'none'}:${firstRule.section_service_id ?? 'none'}:${firstRule.position_name.toLowerCase().trim().replace(/\s+/g, '-')}`,
     ]);
     setProductMonths(
       group.items.reduce<Record<number, string>>((accumulator, item) => {
@@ -1122,8 +1163,8 @@ const DepartmentPPERulePage = () => {
                       disabled={isDisabled}
                     />
                     <span>
-                      {department.name
-                        ? `${position.position_name} | ${department.name}`
+                      {position.section_name
+                        ? `${position.position_name} | ${position.section_name}`
                         : position.position_name}
                     </span>
                   </label>
@@ -1144,7 +1185,15 @@ const DepartmentPPERulePage = () => {
 
   const ruleForm = (
     <form id="department-ppe-rule-form" onSubmit={handleSubmit} className="space-y-3">
-    
+    <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => setIsPositionPickerOpen(true)}
+          className="rounded border border-stroke bg-transparent px-4 py-2 text-sm text-black hover:bg-gray-100 dark:border-strokedark dark:text-white dark:hover:bg-gray-700"
+        >
+          {positionButtonLabel}
+        </button>
+      </div>
       <div className="rounded border border-stroke p-4 dark:border-strokedark">
         <div className="mb-3 text-sm font-medium text-black dark:text-white">Срок выдачи по СИЗ</div>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -1193,15 +1242,7 @@ const DepartmentPPERulePage = () => {
         </div>
       </div>
 
-      <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={() => setIsPositionPickerOpen(true)}
-          className="rounded border border-stroke bg-transparent px-4 py-2 text-sm text-black hover:bg-gray-100 dark:border-strokedark dark:text-white dark:hover:bg-gray-700"
-        >
-          {positionButtonLabel}
-        </button>
-      </div>
+      
 
       {selectedPositionKeys.length > 0 && (
         <div className="rounded border border-dashed border-stroke px-3 py-3 text-sm text-slate-600 dark:border-strokedark dark:text-slate-300">
@@ -1211,14 +1252,14 @@ const DepartmentPPERulePage = () => {
               <thead>
                 <tr className="border-b border-stroke text-left dark:border-strokedark">
                   <th className="px-3 py-2 font-medium text-black dark:text-white">№</th>
-                  <th className="px-3 py-2 font-medium text-black dark:text-white">Должность | Цех</th>
+                  <th className="px-3 py-2 font-medium text-black dark:text-white">Должность | Отдел (Цех)</th>
                 </tr>
               </thead>
               <tbody>
                 {selectedPositionDepartmentPairs.map((entry, index) => (
-                  <tr key={`${entry.departmentName}-${entry.positionName}`} className="border-b border-stroke last:border-b-0 dark:border-strokedark">
+                  <tr key={`${entry.departmentName}-${entry.sectionName}-${entry.positionName}`} className="border-b border-stroke last:border-b-0 dark:border-strokedark">
                     <td className="px-3 py-2 align-top">{index + 1}</td>
-                    <td className="px-3 py-2 align-top font-medium text-black dark:text-white">{`${entry.positionName} | ${entry.departmentName}`}</td>
+                    <td className="px-3 py-2 align-top font-medium text-black dark:text-white">{`${entry.positionName} | ${entry.sectionName} (${entry.departmentName})`}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1277,12 +1318,19 @@ const DepartmentPPERulePage = () => {
         ) : (
           <>
             <div className="flex min-h-0 flex-1 flex-col rounded-sm border border-stroke bg-white p-6 shadow-default dark:border-strokedark dark:bg-boxdark">
-              <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-3">
                 <input
                   type="text"
                   value={departmentSearch}
                   onChange={(e) => setDepartmentSearch(e.target.value)}
                   placeholder="Поиск по цеху"
+                  className="w-full rounded border border-stroke bg-transparent px-3 py-2 dark:border-strokedark dark:bg-transparent"
+                />
+                <input
+                  type="text"
+                  value={sectionSearch}
+                  onChange={(e) => setSectionSearch(e.target.value)}
+                  placeholder="Поиск по отделу"
                   className="w-full rounded border border-stroke bg-transparent px-3 py-2 dark:border-strokedark dark:bg-transparent"
                 />
                 <input
@@ -1335,6 +1383,7 @@ const DepartmentPPERulePage = () => {
                       <tr>
                         <th className="px-3 py-2 text-left font-semibold">№</th>
                         <th className="px-3 py-2 text-left font-semibold">Цех</th>
+                        <th className="px-3 py-2 text-left font-semibold">Отдел</th>
                         <th className="px-3 py-2 text-left font-semibold">Должность</th>
                         <th className="px-3 py-2 text-left font-semibold">Действия</th>
                         {isAdmin && (
@@ -1354,6 +1403,7 @@ const DepartmentPPERulePage = () => {
                         <tr key={group.key} className="border-t border-stroke align-top dark:border-strokedark">
                           <td className="px-3 py-2">{(currentPage - 1) * tableRowsPerPage + index + 1}</td>
                           <td className="px-3 py-2">{group.department_name || '-'}</td>
+                          <td className="px-3 py-2">{group.section_name || '-'}</td>
                           <td className="px-3 py-2">{group.position_name}</td>
                           <td className="px-3 py-2">
                             <div className="flex items-center gap-2">
@@ -1464,7 +1514,7 @@ const DepartmentPPERulePage = () => {
             </div>
             <p className="text-center text-base text-slate-600 dark:text-slate-300">
               {groupToDelete
-                ? `Удалить все нормы для СИЗ "${groupToDelete.ppeproduct_name}" по должностям "${groupToDelete.position_name}" в цехе "${groupToDelete.department_name || '-'}"?`
+                ? `Удалить все нормы для СИЗ "${groupToDelete.ppeproduct_name}" по должностям "${groupToDelete.position_name}" в цехе "${groupToDelete.department_name || '-'}", отдел "${groupToDelete.section_name || '-'}"?`
                 : 'Удалить выбранную группу норм?'}
             </p>
           </div>

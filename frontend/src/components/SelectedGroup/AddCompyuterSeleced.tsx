@@ -15,7 +15,6 @@ export default function AddCompyuterSeleced({ label, selectData, setSelectedDepa
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    // Agar `isSubmitted` true bo‘lsa va hech qanday variant tanlanmagan bo‘lsa, xatolik chiqarish
     if (isSubmitted && !selectedOption) {
       setError("Обязательное поле");
     } else {
@@ -31,7 +30,7 @@ export default function AddCompyuterSeleced({ label, selectData, setSelectedDepa
     setSelectedOption(value);
     setSelectedDepartment(Number(value));
     setIsDropdownOpen(false);
-    setError(null); // Variant tanlanganda xatolikni o‘chirish
+    setError(null);
   };
 
   return (

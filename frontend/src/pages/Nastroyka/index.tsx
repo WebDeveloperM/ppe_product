@@ -62,12 +62,13 @@ type Employee = {
   requires_face_id_checkout: boolean;
 };
 
-const normalizeRole = (rawRole: string | null): 'admin' | 'it_center' | 'warehouse_manager' | 'warehouse_staff' | 'user' => {
+const normalizeRole = (rawRole: string | null): 'admin' | 'it_center' | 'warehouse_manager' | 'warehouse_staff' | 'tb_manager' | 'user' => {
   const value = String(rawRole || '').trim().toLowerCase();
   if (value === 'admin' || value === 'админ') return 'admin';
   if (value === 'it_center' || value === 'it-center' || value === 'it center') return 'it_center';
   if (value === 'warehouse_manager' || value === 'складской менеджер') return 'warehouse_manager';
   if (value === 'warehouse_staff' || value === 'складской рабочий') return 'warehouse_staff';
+  if (value === 'tb_manager' || value === 'тб менеджер') return 'tb_manager';
   return 'user';
 };
 
@@ -83,7 +84,6 @@ const getBackendError = (error: any, fallback: string) => {
   return fallback;
 };
 
-// Icon components
 const FactoryIcon = () => (
   <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
     <path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/>
@@ -263,7 +263,6 @@ const NastroykaPage = () => {
     }
   };
 
-  // Card component for main menu
   const SettingCard = ({ icon: Icon, title, count, onClick, color }: { icon: any; title: string; count: number; onClick: () => void; color: string }) => (
     <button
       onClick={onClick}
@@ -296,7 +295,7 @@ const NastroykaPage = () => {
             </div>
           )}
 
-          {/* Main Menu Cards */}
+          {}
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {canEditBaseSettings && (
               <>

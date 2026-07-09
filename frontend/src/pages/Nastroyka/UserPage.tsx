@@ -52,6 +52,7 @@ const ROLE_LABELS: Record<string, string> = {
   it_center: 'IT Center',
   warehouse_staff: 'Складской рабочий',
   warehouse_manager: 'Кладовщик',
+  tb_manager: 'ТБ менеджер',
   admin: 'Администратор',
 };
 
@@ -61,6 +62,7 @@ const normalizeRole = (rawRole: string | null): string => {
   if (value === 'it_center' || value === 'it-center' || value === 'it center') return 'it_center';
   if (value === 'warehouse_manager' || value === 'складской менеджер') return 'warehouse_manager';
   if (value === 'warehouse_staff' || value === 'складской рабочий') return 'warehouse_staff';
+  if (value === 'tb_manager' || value === 'тб менеджер') return 'tb_manager';
   return 'user';
 };
 
@@ -739,6 +741,7 @@ const UserPage = () => {
                   <option value="it_center">IT Center</option>
                   <option value="warehouse_staff">Складской рабочий</option>
                   <option value="warehouse_manager">Кладовщик</option>
+                  <option value="tb_manager">ТБ менеджер</option>
                   <option value="admin">Администратор</option>
                 </select>
               </div>

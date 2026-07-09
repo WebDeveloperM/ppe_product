@@ -33,6 +33,7 @@ import DepartmentPage from './pages/Nastroyka/DepartmentPage';
 import SectionPage from './pages/Nastroyka/SectionPage';
 import ProductPage from './pages/Nastroyka/ProductPage';
 import DepartmentPPERulePage from './pages/Nastroyka/DepartmentPPERulePage.tsx';
+import PositionExamRulePage from './pages/Nastroyka/PositionExamRulePage.tsx';
 import PersonPage from './pages/Nastroyka/PersonPage';
 import UserPage from './pages/Nastroyka/UserPage';
 import FaceIDPage from './pages/Nastroyka/FaceIDPage';
@@ -80,6 +81,7 @@ function App() {
   const isAdmin = trustedRole === 'admin';
   const canAccessDailyPpeIssued = trustedRole === 'admin' || trustedRole === 'warehouse_manager' || trustedRole === 'warehouse_staff';
   const canAccessBaseImageChangeLogs = trustedRole === 'admin' || trustedRole === 'warehouse_manager' || trustedRole === 'warehouse_staff';
+  const canAccessExamNorms = trustedRole === 'admin' || trustedRole === 'tb_manager' || trustedRole === 'warehouse_manager';
   const fallbackRoute = getFirstAccessibleRoute(pageAccess) || '/no-access';
 
   const getDeniedRoute = () => (fallbackRoute === pathname ? '/no-access' : fallbackRoute);
@@ -200,15 +202,7 @@ function App() {
             </>
           }
         />
-        {/* <Route
-          path="/all-computers"
-          element={
-            <>
-              <PageTitle title="Компьютеры" />
-              <AllComputers />
-            </>
-          }
-        /> */}
+        {}
         <Route
           path={`/edit-computer/:slug`}
           element={
@@ -368,6 +362,19 @@ function App() {
               <>
                 <PageTitle title="Нормы выдачи по должностям" />
                 <DepartmentPPERulePage />
+              </>
+            ) : (
+              <Navigate to={isAuthenticated() ? getDeniedRoute() : '/auth/signin'} replace />
+            )
+          }
+        />
+        <Route
+          path="/nastroyka/exam-norms"
+          element={
+            isAuthenticated() && canAccessSettings && canAccessExamNorms ? (
+              <>
+                <PageTitle title="Нормы экзамена по должностям" />
+                <PositionExamRulePage />
               </>
             ) : (
               <Navigate to={isAuthenticated() ? getDeniedRoute() : '/auth/signin'} replace />
@@ -556,19 +563,7 @@ function App() {
             </>
           }
         />
-         {/* <Route
-          path="/auth/signup"
-          element={
-            isAdmin ? (
-              <>
-                <PageTitle title="Регистрация" />
-                <SignUp />
-              </>
-            ) : (
-              <Navigate to="/" replace />
-            )
-          }
-        /> */}
+         {}
         <Route
           path="/auth/signin"
           element={

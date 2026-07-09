@@ -200,7 +200,7 @@ const AddItemPage = () => {
           .filter((x) => Number.isFinite(x))
           .filter((id) => {
             const option = (payload.ppe_products ?? []).find((entry) => Number(entry.id) === id);
-            return option ? option.can_issue !== false : true;
+            return option ? option.can_issue !== false : false;
           });
 
         if (preselected.length > 0) {
@@ -579,7 +579,6 @@ const AddItemPage = () => {
       setError('');
       stopCamera();
 
-      // First open cameraOpen so video element renders
       setCameraOpen(true);
       setFaceVerified(false);
       setFaceMessage('');
@@ -715,7 +714,6 @@ const AddItemPage = () => {
     }
   };
 
-  // Determine if requirement Face ID verification: skip if employee not required
   const requiresFaceId = employee?.requires_face_id_checkout !== false;
 
   const canSubmit = useMemo(() => selectedPpeIds.length > 0 && (!requiresFaceId || faceVerified), [selectedPpeIds, faceVerified, requiresFaceId]);
@@ -742,7 +740,6 @@ const AddItemPage = () => {
     });
   }, [selectedPpeIds, ppeSizes, stockChecks]);
 
-  // Check if any selected PPE is missing a required size
   const hasMissingSize = useMemo(() => {
     return selectedPpeIds.some((id) => {
       const sizeValue = (ppeSizes[id] || '').trim();
@@ -825,7 +822,6 @@ const AddItemPage = () => {
     };
   }, [selectedPpeIds, ppeSizes]);
 
-  // Fetch available sizes when a product is selected
   useEffect(() => {
     const idsToFetch = selectedPpeIds.filter((id) => !availableSizes[id]);
 
@@ -1022,14 +1018,7 @@ const AddItemPage = () => {
                                 className="hidden"
                                 onChange={handleBaseImageFileChange}
                               />
-                              {/* <button
-                                type="button"
-                                onClick={handleBaseImageButtonClick}
-                                disabled={updatingBaseImage}
-                                className="rounded border border-primary px-3 py-2 text-sm font-medium text-primary hover:bg-primary hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
-                              >
-                                {updatingBaseImage ? 'Фотография обновляется...' : 'Изменить базовое фото'}
-                              </button> */}
+                              {}
                             </div>
                           )}
                         </div>
@@ -1219,7 +1208,7 @@ const AddItemPage = () => {
                                       !(ppeSizes[item.id] || '').trim() ? 'border-red-300' : ''
                                     }`}
                                   />
-                                  {/* Available sizes from warehouse */}
+                                  {}
                                   {(() => {
                                     const sizesState = availableSizes[item.id];
                                     if (!sizesState) return null;
@@ -1270,7 +1259,6 @@ const AddItemPage = () => {
                                     const defaultSize = (item.default_size || '').trim();
                                     const sizeType = item.size_type;
 
-                                    // Show warning if size differs from default
                                     if (sizeValue && defaultSize && sizeValue !== defaultSize) {
                                       let sizeTypeLabel = '';
                                       if (sizeType === 'shoe') {

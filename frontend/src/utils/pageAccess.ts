@@ -1,4 +1,4 @@
-export type NormalizedRole = 'admin' | 'it_center' | 'warehouse_manager' | 'warehouse_staff' | 'user';
+export type NormalizedRole = 'admin' | 'it_center' | 'warehouse_manager' | 'warehouse_staff' | 'tb_manager' | 'user';
 
 export type PageAccess = {
   dashboard: boolean;
@@ -9,6 +9,7 @@ export type PageAccess = {
 
 export type FeatureAccess = {
   dashboard_due_cards: boolean;
+  dashboard_exam_cards: boolean;
   dashboard_export_excel: boolean;
   dashboard_delete_employee: boolean;
   employee_ppe_tab: boolean;
@@ -25,6 +26,7 @@ export const normalizeRole = (rawRole: string | null): NormalizedRole => {
   if (value === 'it_center' || value === 'it-center' || value === 'it center') return 'it_center';
   if (value === 'warehouse_manager' || value === 'складской менеджер') return 'warehouse_manager';
   if (value === 'warehouse_staff' || value === 'складской рабочий') return 'warehouse_staff';
+  if (value === 'tb_manager' || value === 'тб менеджер') return 'tb_manager';
   return 'user';
 };
 
@@ -43,6 +45,15 @@ export const getDefaultPageAccess = (role: NormalizedRole): PageAccess => {
       dashboard: true,
       ppe_arrival: true,
       statistics: true,
+      settings: true,
+    };
+  }
+
+  if (role === 'tb_manager') {
+    return {
+      dashboard: true,
+      ppe_arrival: false,
+      statistics: false,
       settings: true,
     };
   }
@@ -73,6 +84,7 @@ export const getDefaultFeatureAccess = (role: NormalizedRole): FeatureAccess => 
   if (role === 'admin') {
     return {
       dashboard_due_cards: true,
+      dashboard_exam_cards: true,
       dashboard_export_excel: true,
       dashboard_delete_employee: true,
       employee_ppe_tab: true,
@@ -84,6 +96,7 @@ export const getDefaultFeatureAccess = (role: NormalizedRole): FeatureAccess => 
   if (role === 'it_center') {
     return {
       dashboard_due_cards: true,
+      dashboard_exam_cards: true,
       dashboard_export_excel: true,
       dashboard_delete_employee: true,
       employee_ppe_tab: true,
@@ -95,6 +108,7 @@ export const getDefaultFeatureAccess = (role: NormalizedRole): FeatureAccess => 
   if (role === 'warehouse_manager') {
     return {
       dashboard_due_cards: true,
+      dashboard_exam_cards: true,
       dashboard_export_excel: true,
       dashboard_delete_employee: false,
       employee_ppe_tab: true,
@@ -106,6 +120,7 @@ export const getDefaultFeatureAccess = (role: NormalizedRole): FeatureAccess => 
   if (role === 'warehouse_staff') {
     return {
       dashboard_due_cards: true,
+      dashboard_exam_cards: true,
       dashboard_export_excel: true,
       dashboard_delete_employee: false,
       employee_ppe_tab: true,
@@ -114,8 +129,21 @@ export const getDefaultFeatureAccess = (role: NormalizedRole): FeatureAccess => 
     };
   }
 
+  if (role === 'tb_manager') {
+    return {
+      dashboard_due_cards: false,
+      dashboard_exam_cards: true,
+      dashboard_export_excel: true,
+      dashboard_delete_employee: false,
+      employee_ppe_tab: true,
+      face_id_control: false,
+      ppe_arrival_intake: false,
+    };
+  }
+
   return {
     dashboard_due_cards: true,
+    dashboard_exam_cards: true,
     dashboard_export_excel: true,
     dashboard_delete_employee: false,
     employee_ppe_tab: true,
@@ -132,6 +160,7 @@ export const normalizeFeatureAccess = (rawFeatureAccess: any, role: NormalizedRo
 
   return {
     dashboard_due_cards: typeof rawFeatureAccess.dashboard_due_cards === 'boolean' ? rawFeatureAccess.dashboard_due_cards : defaults.dashboard_due_cards,
+    dashboard_exam_cards: typeof rawFeatureAccess.dashboard_exam_cards === 'boolean' ? rawFeatureAccess.dashboard_exam_cards : defaults.dashboard_exam_cards,
     dashboard_export_excel: typeof rawFeatureAccess.dashboard_export_excel === 'boolean' ? rawFeatureAccess.dashboard_export_excel : defaults.dashboard_export_excel,
     dashboard_delete_employee: typeof rawFeatureAccess.dashboard_delete_employee === 'boolean' ? rawFeatureAccess.dashboard_delete_employee : defaults.dashboard_delete_employee,
     employee_ppe_tab: typeof rawFeatureAccess.employee_ppe_tab === 'boolean' ? rawFeatureAccess.employee_ppe_tab : defaults.employee_ppe_tab,

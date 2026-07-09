@@ -746,7 +746,6 @@ export default function ViewPO() {
             .catch((err) => console.log(err));
     }, [slug, historyRefreshKey]);
 
-    // Load active pending issue for this employee to show timer + "Imzolash" button
     useEffect(() => {
         const employeeId = itemDetailData?.employee?.id;
         if (!employeeId) return;
@@ -778,7 +777,6 @@ export default function ViewPO() {
         };
     }, [itemDetailData?.employee?.id]);
 
-    // Countdown for pending issue timer
     useEffect(() => {
         if (!pendingIssue) return;
 

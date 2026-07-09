@@ -22,7 +22,7 @@ export function ModalComponent({ openModal, setOpenModal, modalData }: Props) {
     const [data, setData] = useState<Compyuter>()
 
     useEffect(() => {
-        if (!modalData) return; // Agar modalData yo'q bo'lsa, useEffect ishlamasin
+        if (!modalData) return;
 
         axioss
             .get(`${BASE_URL}/comp_detail/${modalData}`)

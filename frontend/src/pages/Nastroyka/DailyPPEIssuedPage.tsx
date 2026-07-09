@@ -161,17 +161,14 @@ const DailyPPEIssuedPage = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(25);
 
-  // Debounce tabel search
   useEffect(() => {
     if (tabelDebounceRef.current) clearTimeout(tabelDebounceRef.current);
     tabelDebounceRef.current = setTimeout(() => setDebouncedTabel(tabelSearch), 400);
     return () => { if (tabelDebounceRef.current) clearTimeout(tabelDebounceRef.current); };
   }, [tabelSearch]);
 
-  // Reset page when filters change
   useEffect(() => { setCurrentPage(1); }, [fromDate, toDate, debouncedTabel, productFilter, rowsPerPage]);
 
-  // Fetch PPE product options once
   useEffect(() => {
     axioss.get('/filter-data/')
       .then((res) => {
@@ -190,7 +187,6 @@ const DailyPPEIssuedPage = () => {
     return { ...params, ...overrides };
   }, [fromDate, toDate, debouncedTabel, productFilter]);
 
-  // Main data fetch
   useEffect(() => {
     if (!canSeeDailyPpeIssued) return;
     let cancelled = false;
@@ -304,7 +300,7 @@ const DailyPPEIssuedPage = () => {
       <Breadcrumb pageName="Ежедневная выдача СИЗ" />
 
       <div className="space-y-6">
-        {/* Header */}
+        {}
         <div className="flex flex-col gap-4 rounded-sm border border-stroke bg-white p-5 shadow-default dark:border-strokedark dark:bg-boxdark md:flex-row md:items-end md:justify-between">
           <div>
             <h3 className="text-lg font-semibold text-black dark:text-white">Общий ежедневный журнал выдачи</h3>
@@ -338,7 +334,7 @@ const DailyPPEIssuedPage = () => {
           </div>
         </div>
 
-        {/* Filters panel */}
+        {}
         {showFilters && (
           <div className="flex flex-col gap-3 rounded-sm border border-stroke bg-white p-5 shadow-default dark:border-strokedark dark:bg-boxdark lg:flex-row lg:items-end lg:justify-between">
             <div className="flex flex-col gap-3 md:flex-row md:items-end">
@@ -385,7 +381,7 @@ const DailyPPEIssuedPage = () => {
           </div>
         )}
 
-        {/* Table */}
+        {}
         <div className="rounded-sm border border-stroke bg-white shadow-default dark:border-strokedark dark:bg-boxdark">
           {loading ? (
             <div className="p-5 text-sm text-slate-500">Загрузка...</div>
@@ -441,7 +437,7 @@ const DailyPPEIssuedPage = () => {
                 </table>
               </div>
 
-              {/* Pagination */}
+              {}
               <div className="flex flex-col gap-3 border-t border-stroke px-5 py-4 sm:flex-row sm:items-center sm:justify-between dark:border-strokedark">
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="flex items-center gap-2">

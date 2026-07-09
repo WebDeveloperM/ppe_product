@@ -175,7 +175,7 @@ const MainTable = () => {
         ))}
       </div>
 
-      {/* <BasicFilterDemo /> */}
+      {}
 
       <ModalComponent openModal={openModal} setOpenModal={setOpenModal} modalData={modalData} />
 

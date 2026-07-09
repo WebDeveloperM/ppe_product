@@ -15,8 +15,6 @@ export default function ModalMultySelectInputTexnology({ label, selectedIdComp }
         ? selectedIdComp.map(option => option.name)
         : [];
 
-    // ✅ Tanlangan (default) qiymatlar
-    // const defaultValues = selectedIdComp.map(option => option.value);
 
     return (
         <Space style={{ width: '100%' }} direction="vertical">
@@ -31,7 +29,7 @@ export default function ModalMultySelectInputTexnology({ label, selectedIdComp }
                 optionFilterProp="label"
                 disabled
                 defaultValue={defaultValues}
-                className="custom-select" // ✅ CSS qo‘llash uchun class
+                className="custom-select"
                 dropdownClassName="dark:bg-gray-800 dark:text-white"
             />
 

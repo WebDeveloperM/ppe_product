@@ -12,26 +12,16 @@ type Props = {
 };
 
 export default function MultySelectTexnology({ label, selectData, selectedIdComp, selectedTexnologyId, isSubmitted }: Props) {
-    // Select uchun optionlarni yaratish
     const [error, setError] = useState<string | null>('')
     const options = selectData?.map(item => ({
         label: item.name,
         value: item.id
     })) || [];
 
-    // **State to control selected values**
     const [selectedValues, setSelectedValues] = useState<number[]>([]);
 
-    // useEffect(() => {
-    //     if (isSubmitted && selectedValues.length === 0) {
-    //         setError("Обязательное поле"); // Agar hech narsa tanlanmagan bo‘lsa, xatolik qo‘shiladi
-    //     } else {
-    //         setError(null); // Aks holda xatolik yo‘qoladi
-    //     }
-    // }, [isSubmitted, selectedValues]);
 
 
-    // **Sync state with props when component mounts or props change**
     useEffect(() => {
         if (selectedIdComp) {
             setSelectedValues(selectedIdComp.map(item => item.id));
@@ -39,7 +29,6 @@ export default function MultySelectTexnology({ label, selectData, selectedIdComp
         }
     }, [selectedIdComp]);
 
-    // **Handle change event**
     const handleChange = (value: number[]) => {
         setSelectedValues(value);
         selectedTexnologyId(value);

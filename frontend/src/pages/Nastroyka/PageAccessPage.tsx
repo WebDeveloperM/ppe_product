@@ -6,7 +6,7 @@ import axioss from '../../api/axios';
 import { normalizeRole } from '../../utils/pageAccess';
 
 type PageAccessSettingsRow = {
-  role: 'admin' | 'it_center' | 'warehouse_manager' | 'warehouse_staff' | 'user';
+  role: 'admin' | 'it_center' | 'warehouse_manager' | 'warehouse_staff' | 'tb_manager' | 'user';
   role_label: string;
   pages: {
     dashboard: boolean;
@@ -16,6 +16,7 @@ type PageAccessSettingsRow = {
   };
   features: {
     dashboard_due_cards: boolean;
+    dashboard_exam_cards: boolean;
     dashboard_export_excel: boolean;
     dashboard_delete_employee: boolean;
     employee_ppe_tab: boolean;
@@ -34,6 +35,7 @@ const PAGE_LABELS: Array<{ key: keyof PageAccessSettingsRow['pages']; label: str
 
 const FEATURE_LABELS: Array<{ key: keyof PageAccessSettingsRow['features']; label: React.ReactNode }> = [
   { key: 'dashboard_due_cards', label: 'До истечения срока и карточки' },
+  { key: 'dashboard_exam_cards', label: 'Карточки экзамена' },
   { key: 'dashboard_export_excel', label: 'Все Excel, включая Прием СИЗ' },
   { key: 'dashboard_delete_employee', label: 'Delete' },
   { key: 'employee_ppe_tab', label: 'Средства защиты tab' },

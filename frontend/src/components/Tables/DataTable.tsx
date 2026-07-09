@@ -497,7 +497,6 @@ export default function ComputerTable({
         setFirst(0);
         const v = e.target.value
         setSearchText(v);
-        // setFilters(f => ({...f, global: {value: v, matchMode: FilterMatchMode.CONTAINS}}));
     };
 
 
@@ -723,7 +722,6 @@ export default function ComputerTable({
         });
     };
 
-    // Sort only when checkedComputer changes, not on every local filter change
     const sortedCheckedComputers = useMemo(
         () => (isFiltered && checkedComputer && checkedComputer.length > 0
             ? sortByDepartment(checkedComputer)
@@ -924,7 +922,7 @@ export default function ComputerTable({
                         </button>
                     )}
 
-                    {/* Глобальный поиск */}
+                    {}
                     <InputText
                         type="search"
                         value={searchText}
@@ -1170,20 +1168,70 @@ export default function ComputerTable({
                             }}
                         />
                     )}
-                    <Column
-                        field="issued_at"
-                        header={ipHeader}
-                        className="hidden lg:table-cell"
-                        headerClassName="hidden lg:table-cell"
-                        body={(rowData) => formatDisplayDate((rowData as any)?.issued_at)}
-                        headerStyle={{
-                            fontWeight: 'bold',
-                            border: '1px solid #c8c5c4',
-                            textAlign: 'center',
-                            padding: '10px',
-                            color: 'black',
-                        }}
-                    />
+                    {(filterKey === 'exam_due' || filterKey === 'exam_overdue') && (
+                        <>
+                            <Column
+                                header="Дата экзамена"
+                                className="hidden lg:table-cell"
+                                headerClassName="hidden lg:table-cell"
+                                body={(rowData: any) => formatDisplayDate(rowData?.exam_date)}
+                                headerStyle={{
+                                    fontWeight: 'bold',
+                                    border: '1px solid #c8c5c4',
+                                    textAlign: 'center',
+                                    padding: '10px',
+                                    color: 'black',
+                                }}
+                            />
+                            <Column
+                                header="Следующий экзамен"
+                                className="hidden lg:table-cell"
+                                headerClassName="hidden lg:table-cell"
+                                body={(rowData: any) => formatDisplayDate(rowData?.next_exam_date)}
+                                headerStyle={{
+                                    fontWeight: 'bold',
+                                    border: '1px solid #c8c5c4',
+                                    textAlign: 'center',
+                                    padding: '10px',
+                                    color: 'black',
+                                }}
+                            />
+                            <Column
+                                header="Результат"
+                                className="hidden lg:table-cell"
+                                headerClassName="hidden lg:table-cell"
+                                body={(rowData: any) => {
+                                    const result = rowData?.exam_result;
+                                    if (result === 'passed') return <span className="text-meta-3">Сдал</span>;
+                                    if (result === 'failed') return <span className="text-meta-1">Не сдал</span>;
+                                    return <span className="text-gray-400">—</span>;
+                                }}
+                                headerStyle={{
+                                    fontWeight: 'bold',
+                                    border: '1px solid #c8c5c4',
+                                    textAlign: 'center',
+                                    padding: '10px',
+                                    color: 'black',
+                                }}
+                            />
+                        </>
+                    )}
+                    {filterKey !== 'exam_due' && filterKey !== 'exam_overdue' && (
+                        <Column
+                            field="issued_at"
+                            header={ipHeader}
+                            className="hidden lg:table-cell"
+                            headerClassName="hidden lg:table-cell"
+                            body={(rowData: any) => formatDisplayDate(rowData?.issued_at)}
+                            headerStyle={{
+                                fontWeight: 'bold',
+                                border: '1px solid #c8c5c4',
+                                textAlign: 'center',
+                                padding: '10px',
+                                color: 'black',
+                            }}
+                        />
+                    )}
 
                     <Column
                         field="changes"

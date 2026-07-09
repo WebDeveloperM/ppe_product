@@ -38,6 +38,8 @@ type ItemDetail = {
     shoe_size?: string;
     jacket_size?: string;
     tshirt_size?: string;
+    phone_number_1?: string;
+    phone_number_2?: string;
     date_of_employment?: string | null;
     date_of_change_position?: string | null;
     department?: {
@@ -141,6 +143,16 @@ const ViewCompyuter = () => {
                           inputData={data.employee?.department?.boss_fullName || '-'}
                           wrapperClassName="col-span-6"
                         />
+                        <ModalDataInput
+                          label="Телефон 1"
+                          inputData={data.employee?.phone_number_1 || '-'}
+                          wrapperClassName="col-span-3"
+                        />
+                        <ModalDataInput
+                          label="Телефон 2"
+                          inputData={data.employee?.phone_number_2 || '-'}
+                          wrapperClassName="col-span-3"
+                        />
                       </div>
                     </div>
 
@@ -204,8 +216,8 @@ const ViewCompyuter = () => {
 
                 <h1 className="p-5 pt-2 pb-3 font-semibold">Выдача СИЗ</h1>
                 <div className="grid sm:grid-cols-12 gap-4 p-5 py-3 pb-7 border-b">
-                  {/* <ModalDataInput label="Дата выдачи" inputData={formatDate(data.issued_at)} /> */}
-                  {/* <ModalDataInput label="Следующая выдача" inputData={formatDate(data.next_due_date)} /> */}
+                  {}
+                  {}
                   <ModalDataInput
                     label="Выдал"
                     inputData={data.issued_by_info?.full_name || data.issued_by_info?.username || (data.issued_by ? String(data.issued_by) : '-')}

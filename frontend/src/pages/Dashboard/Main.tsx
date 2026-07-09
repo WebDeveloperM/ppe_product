@@ -36,6 +36,18 @@ const OverdueWarningIcon: React.FC<{ className?: string }> = ({ className }) => 
     </svg>
 );
 
+const ExamIcon: React.FC<{ className?: string }> = ({ className }) => (
+    <svg
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+        className={className}
+        fill="none"
+    >
+        <path d="M12 3L19 6V11C19 15.4183 16.1402 19.3007 12 21C7.85979 19.3007 5 15.4183 5 11V6L12 3Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+        <path d="M12 8V12L14.5 14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+);
+
 const Main: React.FC = () => {
     const navigate = useNavigate();
     const [computerData, setComputerData] = useState<Compyuter[]>([])
@@ -46,10 +58,10 @@ const Main: React.FC = () => {
         typeof window !== 'undefined' ? window.innerWidth < 640 : false,
     );
 
-    // Role check
     const role = normalizeRole(localStorage.getItem('role'));
     const featureAccess = getStoredFeatureAccess(role);
     const canViewDueCards = featureAccess.dashboard_due_cards;
+    const canViewExamCards = featureAccess.dashboard_exam_cards;
 
     const formatMonthWord = (count: number) => {
         const mod10 = count % 10;
@@ -61,7 +73,7 @@ const Main: React.FC = () => {
 
     const handleSelectKey = (key: string | null) => {
         setSelectKey(key);
-        if (!key || key === 'Все сотрудники' || key === 'overdue') {
+        if (!key || key === 'Все сотрудники' || key === 'overdue' || key === 'exam_due' || key === 'exam_overdue') {
             setSelectedProductId(null);
             if (!key) {
                 setIsCardFilterLoading(false);
@@ -150,19 +162,21 @@ const Main: React.FC = () => {
             {infoCompData ?
                 <>
                     <div className="mb-4 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-                        {canViewDueCards ? (
+                        {(canViewDueCards || canViewExamCards) ? (
                             <div>
                                 <div className="text-base font-medium text-black dark:text-white text-[20px]">
                                     До истечения срока осталось {dueMonths} {formatMonthWord(dueMonths)}
                                 </div>
-                                <div className="text-sm text-slate-500 dark:text-slate-300">
-                                    Откройте детальный список, чтобы увидеть сотрудника, размер и нужный СИЗ.
-                                </div>
+                                {canViewDueCards && (
+                                    <div className="text-sm text-slate-500 dark:text-slate-300">
+                                        Откройте детальный список, чтобы увидеть сотрудника, размер и нужный СИЗ.
+                                    </div>
+                                )}
                             </div>
                         ) : (
                             <span></span>
                         )}
-                        {canViewDueCards ? (
+                        {(canViewDueCards || canViewExamCards) ? (
                             <div className="flex flex-wrap items-center gap-2">
                                 <span className="text-sm text-slate-600 dark:text-slate-300">Период:</span>
                                 <select
@@ -179,13 +193,15 @@ const Main: React.FC = () => {
                                     <option value={6}>6 месяцев</option>
                                     <option value={12}>12 месяцев</option>
                                 </select>
-                                <button
-                                    type="button"
-                                    onClick={() => navigate(`/dashboard/due-soon?dueMonths=${dueMonths}`)}
-                                    className="rounded border border-primary px-3 py-1.5 text-sm font-medium text-primary transition hover:bg-primary hover:text-white"
-                                >
-                                    Детальный список
-                                </button>
+                                {canViewDueCards && (
+                                    <button
+                                        type="button"
+                                        onClick={() => navigate(`/dashboard/due-soon?dueMonths=${dueMonths}`)}
+                                        className="rounded border border-primary px-3 py-1.5 text-sm font-medium text-primary transition hover:bg-primary hover:text-white"
+                                    >
+                                        Детальный список
+                                    </button>
+                                )}
                             </div>
                         ) : null}
                     </div>
@@ -214,7 +230,7 @@ const Main: React.FC = () => {
                                     );
                                 })}
 
-                                {/* Overdue card */}
+                                {}
                                 <CardDataStats
                                     key="overdue"
                                     title="Срок истек"
@@ -229,10 +245,39 @@ const Main: React.FC = () => {
                                 </CardDataStats>
                             </>
                         )}
+
+                        {canViewExamCards && (
+                            <>
+                                <CardDataStats
+                                    key="exam_due"
+                                    title="Экзамен"
+                                    total={`${infoCompData?.exam_due_count ?? 0}`}
+                                    clickKey="exam_due"
+                                    setSelectKey={handleSelectKey}
+                                    isLoading={isCardFilterLoading && selectKey === 'exam_due'}
+                                    isActive={selectKey === 'exam_due'}
+                                >
+                                    <ExamIcon className="h-7 w-7 text-primary dark:text-white" />
+                                </CardDataStats>
+
+                                <CardDataStats
+                                    key="exam_overdue"
+                                    title="Экзамен просрочен"
+                                    total={`${infoCompData?.exam_overdue_count ?? 0}`}
+                                    clickKey="exam_overdue"
+                                    setSelectKey={handleSelectKey}
+                                    isLoading={isCardFilterLoading && selectKey === 'exam_overdue'}
+                                    isActive={selectKey === 'exam_overdue'}
+                                    titleClassName="text-red-500 dark:text-red-400"
+                                >
+                                    <OverdueWarningIcon className="h-7 w-7 text-red-500 dark:text-red-400" />
+                                </CardDataStats>
+                            </>
+                        )}
                     </div>
 
                     <div className='mt-6'>
-                        {/* <MainTable /> */}
+                        {}
                         <ComputerTable checkedComputer={computerData} setDeleteCompForChecked={setDeleteCompForChecked}
                             isFiltered={!!selectKey} loadingFilter={loadingFilter || isCardFilterLoading}
                             allEmployeeCount={infoCompData?.all_employee_count ?? 0}

@@ -16,7 +16,6 @@ export default function EditCompyuterSeleced({ label, selectData, setSelectedDep
   const [isDropdownOpen, setIsDropdownOpen] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  // departmentData bo‘lsa, uni default qiymat sifatida tanlash
   useEffect(() => {
     if (departmentData !== null) {
       setSelectedOption(departmentData.toString());
