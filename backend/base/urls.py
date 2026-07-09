@@ -1,7 +1,6 @@
 from django.urls import path
 from base.views import *
 from base.employee_service_views import *
-# from .models import register_computer
 
 urlpatterns = [
     path("telegram-bot/employee-ppe-lookup/", TelegramBotEmployeePPELookupApiView.as_view()),
@@ -23,6 +22,8 @@ urlpatterns = [
     path("item-history-users/", ItemHistoryUsersApiView.as_view()),
     path("item-view/<slug:slug>", ItemDetailApiView.as_view()),
     path("item-view/<slug:slug>/history/", ItemHistoryCreateApiView.as_view()),
+    path("item-view/<slug:slug>/exam-records/", EmployeeExamRecordListCreateApiView.as_view()),
+    path("item-view/<slug:slug>/exam-records/<int:pk>/", EmployeeExamRecordDetailApiView.as_view()),
     path("add-item/<slug:slug>", ItemAddApiView.as_view()),
     path("item-stock-check/", ItemStockCheckApiView.as_view()),
     path("item-available-sizes/<int:product_id>/", ItemAvailableSizesApiView.as_view()),
@@ -45,10 +46,11 @@ urlpatterns = [
     path("settings/ppe-products/<int:pk>/", SettingsPPEProductDetailApiView.as_view()),
     path("settings/ppe-department-rules/", SettingsPPEDepartmentRuleListCreateApiView.as_view()),
     path("settings/ppe-department-rules/<int:pk>/", SettingsPPEDepartmentRuleDetailApiView.as_view()),
+    path("settings/position-exam-rules/", SettingsPositionExamRuleListCreateApiView.as_view()),
+    path("settings/position-exam-rules/<int:pk>/", SettingsPositionExamRuleDetailApiView.as_view()),
     path("settings/responsible-persons/", SettingsResponsiblePersonListCreateApiView.as_view()),
     path("settings/responsible-persons/<int:pk>/", SettingsResponsiblePersonDetailApiView.as_view()),
     
-    # Employee Service API endpoints
     path("employee-service/departments/", EmployeeServiceDepartmentListApiView.as_view()),
     path("employee-service/departments/<int:department_id>/", EmployeeServiceDepartmentDetailApiView.as_view()),
     path("employee-service/sections/", EmployeeServiceSectionListApiView.as_view()),

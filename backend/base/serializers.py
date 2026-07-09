@@ -1,4 +1,3 @@
-# accounts/serializers.py
 from rest_framework import serializers
 from .models import *
 from .employee_data import build_employee_snapshot
@@ -97,6 +96,8 @@ class PositionPPERenewalRuleSerializer(serializers.ModelSerializer):
             'id',
             'department_service_id',
             'department_name',
+            'section_service_id',
+            'section_name',
             'position_name',
             'ppeproduct',
             'ppeproduct_name',
@@ -117,19 +118,26 @@ class PositionPPERenewalRuleSerializer(serializers.ModelSerializer):
     def validate_department_name(self, value):
         return ' '.join(str(value or '').strip().split())
 
+    def validate_section_name(self, value):
+        return ' '.join(str(value or '').strip().split())
+
     def validate(self, attrs):
         attrs = super().validate(attrs)
         department_service_id = attrs.get('department_service_id', getattr(self.instance, 'department_service_id', None))
         department_name = attrs.get('department_name', getattr(self.instance, 'department_name', ''))
+        section_service_id = attrs.get('section_service_id', getattr(self.instance, 'section_service_id', None))
+        section_name = attrs.get('section_name', getattr(self.instance, 'section_name', ''))
         position_name = attrs.get('position_name', getattr(self.instance, 'position_name', ''))
         ppeproduct = attrs.get('ppeproduct', getattr(self.instance, 'ppeproduct', None))
         position_key = normalize_employee_position(position_name)
 
         attrs['department_name'] = ' '.join(str(department_name or '').strip().split())
+        attrs['section_name'] = ' '.join(str(section_name or '').strip().split())
 
         if position_key and ppeproduct is not None:
             queryset = PositionPPERenewalRule.objects.filter(
                 department_service_id=department_service_id,
+                section_service_id=section_service_id,
                 position_key=position_key,
                 ppeproduct=ppeproduct,
             )
@@ -137,7 +145,7 @@ class PositionPPERenewalRuleSerializer(serializers.ModelSerializer):
                 queryset = queryset.exclude(pk=self.instance.pk)
             if queryset.exists():
                 raise serializers.ValidationError({
-                    'position_name': 'Для этой должности в выбранном цехе уже задана норма по выбранному СИЗ.',
+                    'position_name': 'Для этой должности в выбранном цехе и отделе уже задана норма по выбранному СИЗ.',
                 })
 
         return attrs
@@ -172,11 +180,9 @@ class AddEmployeeSerializer(serializers.ModelSerializer):
         
 
     def save(self, **kwargs):
-        """Override save to set history_user from context"""
         request = self.context.get('request', None)
         instance = super().save(**kwargs)
 
-        # Set history user if request exists and user is authenticated
         if request and request.user and request.user.is_authenticated:
             instance._history_user = request.user
 
@@ -455,7 +461,6 @@ class ItemSerializer(serializers.ModelSerializer):
                     "full_name": full_name or issue.issued_by.username,
                 }
 
-            # Get employee signature image from related pending issue (if any)
             pending_qs = getattr(issue, 'pending_source', None)
             signature_url = None
             warehouse_signature_url = None
@@ -592,5 +597,42 @@ class PPEArrivalSerializer(serializers.ModelSerializer):
 
         if obj.size:
             return str(obj.size)
+
+
+class EmployeeExamRecordSerializer(serializers.ModelSerializer):
+    created_by_username = serializers.SerializerMethodField()
+
+    class Meta:
+        model = EmployeeExamRecord
+        fields = [
+            'id', 'employee_slug', 'exam_date', 'next_exam_date', 'result',
+            'created_by_username', 'created_at', 'updated_at',
+        ]
+        read_only_fields = ['id', 'employee_slug', 'created_by_username', 'created_at', 'updated_at']
+
+    def get_created_by_username(self, obj):
+        return obj.created_by.username if obj.created_by else None
+
+
+class PositionExamRuleSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PositionExamRule
+        fields = [
+            'id', 'department_service_id', 'department_name',
+            'section_service_id', 'section_name', 'position_name',
+            'interval_months', 'updatedAt',
+        ]
+
+    def validate_position_name(self, value):
+        normalized = ' '.join(str(value or '').strip().split())
+        if not normalized:
+            raise serializers.ValidationError('Выберите должность.')
+        return normalized
+
+    def validate_department_name(self, value):
+        return ' '.join(str(value or '').strip().split())
+
+    def validate_section_name(self, value):
+        return ' '.join(str(value or '').strip().split())
 
         return ''

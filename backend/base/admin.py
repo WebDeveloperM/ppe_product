@@ -4,7 +4,6 @@ from simple_history.admin import SimpleHistoryAdmin
 from django.utils.translation import gettext_lazy as _
 from django.utils import timezone
 
-# Register your models here.
 
 
 admin.site.register(ResponsiblePerson)

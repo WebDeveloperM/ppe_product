@@ -13,11 +13,6 @@ from django.conf import settings
 from simple_history.models import HistoricalRecords
 from django.utils import timezone
 import datetime as dt
-# from rest_framework.permissions import AllowAny
-# from rest_framework import serializers, viewsets
-# from rest_framework.response import Response
-# from rest_framework.decorators import api_view, permission_classes
-# from django.core.exceptions import ValidationError
 from base.middleware import CurrentUserMiddleware
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
@@ -224,6 +219,13 @@ class PositionPPERenewalRule(models.Model):
         verbose_name='ID цеха из employee_service',
     )
     department_name = models.CharField(max_length=255, blank=True, default='', verbose_name='Цех')
+    section_service_id = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        db_index=True,
+        verbose_name='ID отдела из employee_service',
+    )
+    section_name = models.CharField(max_length=255, blank=True, default='', verbose_name='Отдел')
     position_name = models.CharField(max_length=255, verbose_name='Должность')
     position_key = models.CharField(max_length=255, db_index=True, editable=False, verbose_name='Ключ должности')
     ppeproduct = models.ForeignKey(
@@ -240,28 +242,30 @@ class PositionPPERenewalRule(models.Model):
         verbose_name = 'Норма выдачи СИЗ по должности'
         verbose_name_plural = 'Нормы выдачи СИЗ по должностям'
         db_table = 'base_position_ppe_renewal_rule'
-        ordering = ['department_name', 'position_name', 'ppeproduct__name', 'id']
+        ordering = ['department_name', 'section_name', 'position_name', 'ppeproduct__name', 'id']
         constraints = [
             models.UniqueConstraint(
-                fields=['department_service_id', 'position_key', 'ppeproduct'],
-                name='unique_department_position_ppe_renewal_rule',
+                fields=['department_service_id', 'section_service_id', 'position_key', 'ppeproduct'],
+                name='unique_department_section_position_ppe_renewal_rule',
             ),
             models.UniqueConstraint(
                 fields=['position_key', 'ppeproduct'],
-                condition=Q(department_service_id__isnull=True),
+                condition=Q(department_service_id__isnull=True, section_service_id__isnull=True),
                 name='unique_global_position_ppe_renewal_rule',
             ),
         ]
 
     def save(self, *args, **kwargs):
         self.department_name = ' '.join(str(self.department_name or '').strip().split())
+        self.section_name = ' '.join(str(self.section_name or '').strip().split())
         self.position_name = ' '.join(str(self.position_name or '').strip().split())
         self.position_key = normalize_employee_position(self.position_name)
         super().save(*args, **kwargs)
 
     def __str__(self):
-        if self.department_name:
-            return f"{self.department_name} — {self.position_name} — {self.ppeproduct.name} ({self.renewal_months} мес.)"
+        scope = ' / '.join(part for part in [self.department_name, self.section_name] if part)
+        if scope:
+            return f"{scope} — {self.position_name} — {self.ppeproduct.name} ({self.renewal_months} мес.)"
         return f"{self.position_name} — {self.ppeproduct.name} ({self.renewal_months} мес.)"
 
 
@@ -293,9 +297,6 @@ def get_employee_snapshot_label(snapshot: dict) -> str:
 
 
 class Item(models.Model):
-    """
-    'Berildi' hujjati (head).
-    """
     employee_service_id = models.BigIntegerField(db_index=True, verbose_name='ID сотрудника из employee_service')
     employee_slug = models.SlugField(blank=True, null=True, db_index=True)
     employee_snapshot = models.JSONField(default=dict, blank=True, verbose_name='Снимок сотрудника')
@@ -410,11 +411,6 @@ def set_next_due_date_on_ppe_change(sender, instance, action, **kwargs):
 
 
 class PendingItemIssue(models.Model):
-    """
-    СИЗ berish uchun kutilayotgan holat.
-    Hodim imzo qo'ymaguncha Item yaratilmaydi.
-    3 daqiqa ichida imzo qo'yilmasa, bu yozuv o'chirilishi mumkin.
-    """
     STATUS_PENDING = 'pending'
     STATUS_CONFIRMED = 'confirmed'
     STATUS_EXPIRED = 'expired'
@@ -447,7 +443,6 @@ class PendingItemIssue(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="pending_issues_created"
     )
     
-    # Link to created Item after confirmation
     confirmed_item = models.ForeignKey(
         Item, on_delete=models.SET_NULL, null=True, blank=True, related_name="pending_source"
     )
@@ -515,3 +510,83 @@ class PendingItemIssue(models.Model):
         external_id = normalized.get('external_id') or normalized.get('id')
         if str(external_id or '').strip():
             self.employee_service_id = int(external_id)
+
+
+class EmployeeExamRecord(models.Model):
+    RESULT_PASSED = 'passed'
+    RESULT_FAILED = 'failed'
+
+    RESULT_CHOICES = (
+        (RESULT_PASSED, 'Сдал'),
+        (RESULT_FAILED, 'Не сдал'),
+    )
+
+    employee_service_id = models.BigIntegerField(null=True, blank=True, db_index=True, verbose_name='ID сотрудника из employee_service')
+    employee_slug = models.SlugField(max_length=255, db_index=True, verbose_name='Slug сотрудника из employee_service')
+    exam_date = models.DateField(verbose_name='Дата экзамена')
+    next_exam_date = models.DateField(null=True, blank=True, verbose_name='Дата следующего экзамена')
+    result = models.CharField(max_length=16, choices=RESULT_CHOICES, verbose_name='Результат')
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Запись экзамена сотрудника'
+        verbose_name_plural = 'Записи экзаменов сотрудников'
+        ordering = ['-exam_date', '-id']
+
+    def __str__(self):
+        return f"{self.employee_slug} — {self.exam_date}"
+
+
+class PositionExamRule(models.Model):
+    department_service_id = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        db_index=True,
+        verbose_name='ID цеха из employee_service',
+    )
+    department_name = models.CharField(max_length=255, blank=True, default='', verbose_name='Цех')
+    section_service_id = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        db_index=True,
+        verbose_name='ID отдела из employee_service',
+    )
+    section_name = models.CharField(max_length=255, blank=True, default='', verbose_name='Отдел')
+    position_name = models.CharField(max_length=255, verbose_name='Должность')
+    position_key = models.CharField(max_length=255, db_index=True, editable=False, verbose_name='Ключ должности')
+    interval_months = models.PositiveIntegerField(default=0, verbose_name='Период сдачи экзамена (в месяцах)')
+    updatedAt = models.DateTimeField(auto_now=True, verbose_name='Дата изменения', null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'Норма экзамена по должности'
+        verbose_name_plural = 'Нормы экзамена по должностям'
+        db_table = 'base_position_exam_rule'
+        ordering = ['department_name', 'section_name', 'position_name', 'id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['department_service_id', 'section_service_id', 'position_key'],
+                name='unique_department_section_position_exam_rule',
+            ),
+            models.UniqueConstraint(
+                fields=['position_key'],
+                condition=Q(department_service_id__isnull=True, section_service_id__isnull=True),
+                name='unique_global_position_exam_rule',
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        self.department_name = ' '.join(str(self.department_name or '').strip().split())
+        self.section_name = ' '.join(str(self.section_name or '').strip().split())
+        self.position_name = ' '.join(str(self.position_name or '').strip().split())
+        self.position_key = normalize_employee_position(self.position_name)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        scope = ' / '.join(part for part in [self.department_name, self.section_name] if part)
+        if scope:
+            return f"{scope} — {self.position_name} ({self.interval_months} мес.)"
+        return f"{self.position_name} ({self.interval_months} мес.)"

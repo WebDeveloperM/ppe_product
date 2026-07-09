@@ -770,7 +770,6 @@ class HeartbeatAPIView(APIView):
 
     @staticmethod
     def post(request, *args, **kwargs):
-        # authenticate_credentials already updated last_seen on this request
         return Response({'ok': True}, status=status.HTTP_200_OK)
 
 
@@ -790,7 +789,6 @@ class TokenStatusAPIView(APIView):
 
     @staticmethod
     def get(request, *args, **kwargs):
-        # Tokenni olish
         token = kwargs.get('token')
 
         try:
@@ -798,11 +796,9 @@ class TokenStatusAPIView(APIView):
         except CustomToken.DoesNotExist:
             return Response({'error': 'Token not found'}, status=404)
 
-        # Tokenning amal qilish muddatini tekshirish
         if token.expires_at and now() > token.expires_at:
             return Response({'is_expired': True, 'message': 'Token has expired'}, status=200)
 
-        # Token hali amal qiladi
         return Response({'is_expired': False, 'message': 'Token is still valid'}, status=200)
 
 
@@ -994,7 +990,7 @@ class SettingsUsersListCreateAPIView(APIView):
         if not employee_slug:
             return Response({"error": "Выберите сотрудника."}, status=status.HTTP_400_BAD_REQUEST)
 
-        if role not in [UserRole.ADMIN, UserRole.IT_CENTER, UserRole.WAREHOUSE_MANAGER, UserRole.WAREHOUSE_STAFF, UserRole.USER]:
+        if role not in [UserRole.ADMIN, UserRole.IT_CENTER, UserRole.WAREHOUSE_MANAGER, UserRole.WAREHOUSE_STAFF, UserRole.TB_MANAGER, UserRole.USER]:
             return Response({"error": "Недопустимая роль."}, status=status.HTTP_400_BAD_REQUEST)
         if role == UserRole.ADMIN and not request.user.is_superuser:
             return Response({"error": "Только суперпользователь может создать администратора."}, status=status.HTTP_403_FORBIDDEN)
@@ -1141,7 +1137,7 @@ class SettingsUsersDetailAPIView(APIView):
             user.set_password(validated_password)
 
         if role:
-            if role not in [UserRole.ADMIN, UserRole.IT_CENTER, UserRole.WAREHOUSE_MANAGER, UserRole.WAREHOUSE_STAFF, UserRole.USER]:
+            if role not in [UserRole.ADMIN, UserRole.IT_CENTER, UserRole.WAREHOUSE_MANAGER, UserRole.WAREHOUSE_STAFF, UserRole.TB_MANAGER, UserRole.USER]:
                 return Response({"error": "Недопустимая роль."}, status=status.HTTP_400_BAD_REQUEST)
             if role == UserRole.ADMIN and not request.user.is_superuser:
                 return Response({"error": "Только суперпользователь может назначить роль администратора."}, status=status.HTTP_403_FORBIDDEN)

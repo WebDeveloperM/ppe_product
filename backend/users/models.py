@@ -6,7 +6,7 @@ from django.conf import settings
 
 
 
-WAREHOUSE_PRESENCE_SECONDS = 60  # after this many seconds of inactivity, warehouse is "closed"
+WAREHOUSE_PRESENCE_SECONDS = 60
 
 class CustomToken(Token):
     expires_at = models.DateTimeField(null=True, blank=True)
@@ -34,6 +34,7 @@ class UserRole(models.Model):
     IT_CENTER = 'it_center'
     WAREHOUSE_MANAGER = 'warehouse_manager'
     WAREHOUSE_STAFF = 'warehouse_staff'
+    TB_MANAGER = 'tb_manager'
     USER = 'user'
 
     ROLE_CHOICES = (
@@ -41,6 +42,7 @@ class UserRole(models.Model):
         (IT_CENTER, 'IT Center'),
         (WAREHOUSE_MANAGER, 'Складской менеджер'),
         (WAREHOUSE_STAFF, 'Складской рабочий'),
+        (TB_MANAGER, 'ТБ менеджер'),
         (USER, 'Обычный пользователь'),
     )
 
@@ -82,6 +84,7 @@ ROLE_PAGE_ACCESS_FIELD_MAP = {
 
 ROLE_FEATURE_ACCESS_FIELD_MAP = {
     'dashboard_due_cards': 'can_view_dashboard_due_cards',
+    'dashboard_exam_cards': 'can_view_dashboard_exam_cards',
     'dashboard_export_excel': 'can_export_dashboard_excel',
     'dashboard_delete_employee': 'can_delete_employee',
     'employee_ppe_tab': 'can_view_employee_ppe_tab',
@@ -116,6 +119,14 @@ def get_default_page_access(role):
             'settings': True,
         }
 
+    if normalized_role == UserRole.TB_MANAGER:
+        return {
+            'dashboard': True,
+            'ppe_arrival': False,
+            'statistics': False,
+            'settings': True,
+        }
+
     return defaults
 
 
@@ -124,6 +135,7 @@ def get_default_feature_access(role):
 
     defaults = {
         'dashboard_due_cards': True,
+        'dashboard_exam_cards': True,
         'dashboard_export_excel': True,
         'dashboard_delete_employee': False,
         'employee_ppe_tab': True,
@@ -134,6 +146,7 @@ def get_default_feature_access(role):
     if normalized_role == UserRole.ADMIN:
         return {
             'dashboard_due_cards': True,
+            'dashboard_exam_cards': True,
             'dashboard_export_excel': True,
             'dashboard_delete_employee': True,
             'employee_ppe_tab': True,
@@ -144,6 +157,7 @@ def get_default_feature_access(role):
     if normalized_role == UserRole.IT_CENTER:
         return {
             'dashboard_due_cards': True,
+            'dashboard_exam_cards': True,
             'dashboard_export_excel': True,
             'dashboard_delete_employee': True,
             'employee_ppe_tab': True,
@@ -154,6 +168,7 @@ def get_default_feature_access(role):
     if normalized_role == UserRole.WAREHOUSE_MANAGER:
         return {
             'dashboard_due_cards': True,
+            'dashboard_exam_cards': True,
             'dashboard_export_excel': True,
             'dashboard_delete_employee': False,
             'employee_ppe_tab': True,
@@ -164,11 +179,23 @@ def get_default_feature_access(role):
     if normalized_role == UserRole.WAREHOUSE_STAFF:
         return {
             'dashboard_due_cards': True,
+            'dashboard_exam_cards': True,
             'dashboard_export_excel': True,
             'dashboard_delete_employee': False,
             'employee_ppe_tab': True,
             'face_id_control': False,
             'ppe_arrival_intake': True,
+        }
+
+    if normalized_role == UserRole.TB_MANAGER:
+        return {
+            'dashboard_due_cards': False,
+            'dashboard_exam_cards': True,
+            'dashboard_export_excel': True,
+            'dashboard_delete_employee': False,
+            'employee_ppe_tab': True,
+            'face_id_control': False,
+            'ppe_arrival_intake': False,
         }
 
     return defaults
@@ -181,6 +208,7 @@ class RolePageAccess(models.Model):
     can_view_statistics = models.BooleanField(default=False)
     can_view_settings = models.BooleanField(default=False)
     can_view_dashboard_due_cards = models.BooleanField(default=True)
+    can_view_dashboard_exam_cards = models.BooleanField(default=True)
     can_add_employee = models.BooleanField(default=False)
     can_export_dashboard_excel = models.BooleanField(default=True)
     can_edit_employee = models.BooleanField(default=False)

@@ -73,7 +73,6 @@ from rest_framework import status
 from .models import *
 from users.models import UserRole, get_effective_user_role, user_has_feature_access, user_has_page_access
 
-# Получаем текущее время и датуl
 now = dt.datetime.now()
 
 
@@ -149,6 +148,23 @@ def get_employee_department_service_id(employee_payload):
         return None
 
 
+def get_employee_section_service_id(employee_payload):
+    if not employee_payload:
+        return None
+
+    if isinstance(employee_payload, dict):
+        section = employee_payload.get('section') or {}
+        raw_value = section.get('id')
+    else:
+        section = getattr(employee_payload, 'section', None)
+        raw_value = getattr(section, 'id', None) if section is not None else None
+
+    try:
+        return int(raw_value)
+    except (TypeError, ValueError):
+        return None
+
+
 def filter_ppe_products_for_employee_gender(products_queryset, employee_payload):
     employee_gender = get_employee_gender_code(employee_payload)
     if not employee_gender:
@@ -160,14 +176,35 @@ def filter_ppe_products_for_employee_gender(products_queryset, employee_payload)
 
 def get_effective_position_ppe_rule(product, employee_payload):
     department_service_id = get_employee_department_service_id(employee_payload)
+    section_service_id = get_employee_section_service_id(employee_payload)
     position_key = get_employee_position_key(employee_payload)
     if not position_key:
         return None
 
+    if department_service_id is not None and section_service_id is not None:
+        rule = (
+            PositionPPERenewalRule.objects
+            .filter(
+                department_service_id=department_service_id,
+                section_service_id=section_service_id,
+                position_key=position_key,
+                ppeproduct_id=product.id,
+            )
+            .only('renewal_months', 'is_allowed')
+            .first()
+        )
+        if rule is not None:
+            return rule
+
     if department_service_id is not None:
         rule = (
             PositionPPERenewalRule.objects
-            .filter(department_service_id=department_service_id, position_key=position_key, ppeproduct_id=product.id)
+            .filter(
+                department_service_id=department_service_id,
+                section_service_id__isnull=True,
+                position_key=position_key,
+                ppeproduct_id=product.id,
+            )
             .only('renewal_months', 'is_allowed')
             .first()
         )
@@ -176,7 +213,7 @@ def get_effective_position_ppe_rule(product, employee_payload):
 
     return (
         PositionPPERenewalRule.objects
-        .filter(department_service_id__isnull=True, position_key=position_key, ppeproduct_id=product.id)
+        .filter(department_service_id__isnull=True, section_service_id__isnull=True, position_key=position_key, ppeproduct_id=product.id)
         .only('renewal_months', 'is_allowed')
         .first()
     )
@@ -184,23 +221,34 @@ def get_effective_position_ppe_rule(product, employee_payload):
 
 def position_has_configured_ppe_rules(employee_payload):
     department_service_id = get_employee_department_service_id(employee_payload)
+    section_service_id = get_employee_section_service_id(employee_payload)
     position_key = get_employee_position_key(employee_payload)
     if not position_key:
         return False
+
+    section_rules_exist = False
+    if department_service_id is not None and section_service_id is not None:
+        section_rules_exist = PositionPPERenewalRule.objects.filter(
+            department_service_id=department_service_id,
+            section_service_id=section_service_id,
+            position_key=position_key,
+        ).exists()
 
     department_rules_exist = False
     if department_service_id is not None:
         department_rules_exist = PositionPPERenewalRule.objects.filter(
             department_service_id=department_service_id,
+            section_service_id__isnull=True,
             position_key=position_key,
         ).exists()
 
     global_rules_exist = PositionPPERenewalRule.objects.filter(
         department_service_id__isnull=True,
+        section_service_id__isnull=True,
         position_key=position_key,
     ).exists()
 
-    return department_rules_exist or global_rules_exist
+    return section_rules_exist or department_rules_exist or global_rules_exist
 
 
 def get_effective_product_renewal_months(product, employee_payload):
@@ -210,16 +258,39 @@ def get_effective_product_renewal_months(product, employee_payload):
     return int(product.renewal_months or 0)
 
 
-def build_position_ppe_rules_lookup():
-    """
-    Pre-fetches ALL PositionPPERenewalRule rows in a single DB query and
-    returns two in-memory dicts for fast O(1) lookup, avoiding N+1 queries
-    in get_due_soon_employee_ppe_rows.
+def get_effective_position_exam_rule(employee_payload):
+    department_service_id = get_employee_department_service_id(employee_payload)
+    section_service_id = get_employee_section_service_id(employee_payload)
+    position_key = get_employee_position_key(employee_payload)
+    if not position_key:
+        return None
 
-    Returns:
-        dept_lookup   : {(dept_id, position_key, product_id): rule_namespace}
-        global_lookup : {(position_key, product_id): rule_namespace}
-    """
+    if department_service_id is not None and section_service_id is not None:
+        rule = PositionExamRule.objects.filter(
+            department_service_id=department_service_id,
+            section_service_id=section_service_id,
+            position_key=position_key,
+        ).first()
+        if rule is not None:
+            return rule
+
+    if department_service_id is not None:
+        rule = PositionExamRule.objects.filter(
+            department_service_id=department_service_id,
+            section_service_id__isnull=True,
+            position_key=position_key,
+        ).first()
+        if rule is not None:
+            return rule
+
+    return PositionExamRule.objects.filter(
+        department_service_id__isnull=True,
+        section_service_id__isnull=True,
+        position_key=position_key,
+    ).first()
+
+
+def build_position_ppe_rules_lookup():
     from types import SimpleNamespace
 
     dept_lookup = {}
@@ -243,10 +314,6 @@ def build_position_ppe_rules_lookup():
 
 
 def lookup_effective_renewal_months(product, employee_payload, dept_lookup, global_lookup):
-    """
-    Same logic as get_effective_product_renewal_months but uses pre-built
-    in-memory dicts instead of hitting the DB for each call.
-    """
     dept_id = get_employee_department_service_id(employee_payload)
     pos_key = get_employee_position_key(employee_payload)
 
@@ -301,26 +368,48 @@ def get_available_employee_positions():
         department_id = department.get('id')
         department_name = ' '.join(str(department.get('name') or '').strip().split())
 
+        section = employee.get('section') or {}
+        section_id = section.get('id')
+        section_name = ' '.join(str(section.get('name') or '').strip().split())
+
         try:
             normalized_department_id = int(department_id)
         except (TypeError, ValueError):
             normalized_department_id = None
 
-        entry_key = (normalized_department_id, department_name.lower(), position_key)
+        try:
+            normalized_section_id = int(section_id)
+        except (TypeError, ValueError):
+            normalized_section_id = None
+
+        entry_key = (
+            normalized_department_id, department_name.lower(),
+            normalized_section_id, section_name.lower(),
+            position_key,
+        )
 
         entry = position_map.setdefault(entry_key, {
             'position_name': position_name,
             'position_key': position_key,
-            'selection_key': f"{normalized_department_id if normalized_department_id is not None else 'none'}:{position_key}",
+            'selection_key': (
+                f"{normalized_department_id if normalized_department_id is not None else 'none'}:"
+                f"{normalized_section_id if normalized_section_id is not None else 'none'}:{position_key}"
+            ),
             'employee_count': 0,
             'department_id': normalized_department_id,
             'department_name': department_name,
+            'section_id': normalized_section_id,
+            'section_name': section_name,
         })
         entry['employee_count'] += 1
 
     return sorted(
         position_map.values(),
-        key=lambda item: ((item['department_name'] or '').lower(), item['position_name'].lower()),
+        key=lambda item: (
+            (item['department_name'] or '').lower(),
+            (item['section_name'] or '').lower(),
+            item['position_name'].lower(),
+        ),
     )
 
 
@@ -336,9 +425,19 @@ def get_service_department_map():
     }
 
 
-def normalize_position_rule_payload(rule_payload, department_map=None):
+def get_service_section_map():
+    sections = [normalize_section_payload(item) for item in extract_service_results(list_sections())]
+    return {
+        int(item['id']): item
+        for item in sections
+        if item.get('id') is not None
+    }
+
+
+def normalize_position_rule_payload(rule_payload, department_map=None, section_map=None):
     normalized = dict(rule_payload)
     department_map = department_map or {}
+    section_map = section_map or {}
 
     raw_department_id = normalized.get('department_service_id')
     try:
@@ -351,6 +450,21 @@ def normalize_position_rule_payload(rule_payload, department_map=None):
         str(
             (service_department or {}).get('name')
             or normalized.get('department_name')
+            or ''
+        ).strip().split()
+    )
+
+    raw_section_id = normalized.get('section_service_id')
+    try:
+        section_service_id = int(raw_section_id) if raw_section_id not in [None, ''] else None
+    except (TypeError, ValueError):
+        section_service_id = None
+
+    service_section = section_map.get(section_service_id) if section_service_id is not None else None
+    normalized['section_name'] = ' '.join(
+        str(
+            (service_section or {}).get('name')
+            or normalized.get('section_name')
             or ''
         ).strip().split()
     )
@@ -367,6 +481,7 @@ def position_rule_sort_key(rule_payload, department_order_map=None):
         department_service_id = None
 
     department_name = ' '.join(str(rule_payload.get('department_name') or '').strip().split())
+    section_name = ' '.join(str(rule_payload.get('section_name') or '').strip().split())
     position_name = ' '.join(str(rule_payload.get('position_name') or '').strip().split())
     product_name = ' '.join(str(rule_payload.get('ppeproduct_name') or '').strip().split())
 
@@ -374,6 +489,7 @@ def position_rule_sort_key(rule_payload, department_order_map=None):
         0 if department_service_id is not None else 1,
         department_order_map.get(department_service_id, 10 ** 9),
         department_name.lower(),
+        section_name.lower(),
         position_name.lower(),
         product_name.lower(),
         int(rule_payload.get('id') or 0),
@@ -762,11 +878,6 @@ def build_latest_item_payload_for_employee(employee_payload, request=None):
 
 
 def ensure_can_modify(request):
-    """
-    Проверяет, может ли пользователь модифицировать данные (кроме сотрудников).
-    Разрешено: ADMIN, IT_CENTER, WAREHOUSE_STAFF
-    Запрещено: USER, WAREHOUSE_MANAGER
-    """
     role = get_effective_user_role(request.user)
     if role in [UserRole.ADMIN, UserRole.IT_CENTER, UserRole.WAREHOUSE_STAFF]:
         return None
@@ -787,11 +898,6 @@ def ensure_can_add_issue_history(request):
 
 
 def ensure_can_manage_employees(request):
-    """
-    Проверяет, может ли пользователь управлять сотрудниками (добавлять, редактировать).
-    Разрешено: ADMIN, IT_CENTER
-    Запрещено: USER, WAREHOUSE_MANAGER, WAREHOUSE_STAFF
-    """
     role = get_effective_user_role(request.user)
     if role in [UserRole.ADMIN, UserRole.IT_CENTER]:
         return None
@@ -951,8 +1057,13 @@ class SettingsPPEDepartmentRuleListCreateApiView(APIView):
         except EmployeeServiceClientError:
             department_map = {}
 
+        try:
+            section_map = get_service_section_map()
+        except EmployeeServiceClientError:
+            section_map = {}
+
         department_order_map = {department_id: index for index, department_id in enumerate(department_map.keys())}
-        payload = [normalize_position_rule_payload(item, department_map) for item in serializer.data]
+        payload = [normalize_position_rule_payload(item, department_map, section_map) for item in serializer.data]
         payload.sort(key=lambda item: position_rule_sort_key(item, department_order_map))
         return Response(payload)
 
@@ -984,8 +1095,15 @@ class SettingsPPEDepartmentRuleListCreateApiView(APIView):
                 except (TypeError, ValueError):
                     department_service_id = None
 
+                raw_section_id = raw_entry.get('section_service_id')
+                try:
+                    section_service_id = int(raw_section_id)
+                except (TypeError, ValueError):
+                    section_service_id = None
+
                 department_name = ' '.join(str(raw_entry.get('department_name') or '').strip().split())
-                scope_key = (department_service_id, position_key)
+                section_name = ' '.join(str(raw_entry.get('section_name') or '').strip().split())
+                scope_key = (department_service_id, section_service_id, position_key)
                 if scope_key in seen_position_scopes:
                     continue
 
@@ -993,6 +1111,8 @@ class SettingsPPEDepartmentRuleListCreateApiView(APIView):
                 normalized_positions.append({
                     'department_service_id': department_service_id,
                     'department_name': department_name,
+                    'section_service_id': section_service_id,
+                    'section_name': section_name,
                     'position_name': position_name,
                 })
         else:
@@ -1012,6 +1132,8 @@ class SettingsPPEDepartmentRuleListCreateApiView(APIView):
                 normalized_positions.append({
                     'department_service_id': None,
                     'department_name': '',
+                    'section_service_id': None,
+                    'section_name': '',
                     'position_name': position_name,
                 })
 
@@ -1067,6 +1189,8 @@ class SettingsPPEDepartmentRuleListCreateApiView(APIView):
                     payloads.append({
                         'department_service_id': position_entry['department_service_id'],
                         'department_name': position_entry['department_name'],
+                        'section_service_id': position_entry['section_service_id'],
+                        'section_name': position_entry['section_name'],
                         'position_name': position_entry['position_name'],
                         'ppeproduct': product_rule['ppeproduct'],
                         'is_allowed': product_rule['is_allowed'],
@@ -1086,6 +1210,8 @@ class SettingsPPEDepartmentRuleListCreateApiView(APIView):
             payload = request.data.copy()
             payload['department_service_id'] = position_entry['department_service_id']
             payload['department_name'] = position_entry['department_name']
+            payload['section_service_id'] = position_entry['section_service_id']
+            payload['section_name'] = position_entry['section_name']
             payload['position_name'] = position_entry['position_name']
             payloads.append(payload)
 
@@ -1129,9 +1255,9 @@ class SettingsEmployeePositionListApiView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        permission_error = ensure_can_modify(request)
-        if permission_error:
-            return permission_error
+        role = get_effective_user_role(request.user)
+        if role not in [UserRole.ADMIN, UserRole.IT_CENTER, UserRole.WAREHOUSE_STAFF, UserRole.TB_MANAGER, UserRole.WAREHOUSE_MANAGER]:
+            return Response({"error": "У вас есть только права на просмотр."}, status=status.HTTP_403_FORBIDDEN)
 
         return Response(get_available_employee_positions())
 
@@ -1237,11 +1363,20 @@ class SettingsPPEDepartmentRuleDetailApiView(APIView):
         except (TypeError, ValueError):
             return Response({'error': 'Цех указан некорректно.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        raw_section_id = request.data.get('section_service_id', rule.section_service_id)
+        try:
+            section_service_id = int(raw_section_id) if raw_section_id not in [None, ''] else None
+        except (TypeError, ValueError):
+            return Response({'error': 'Отдел указан некорректно.'}, status=status.HTTP_400_BAD_REQUEST)
+
         department_name = ' '.join(str(request.data.get('department_name', rule.department_name) or '').strip().split())
+        section_name = ' '.join(str(request.data.get('section_name', rule.section_name) or '').strip().split())
 
         payload = request.data.copy()
         payload['department_service_id'] = department_service_id
         payload['department_name'] = department_name
+        payload['section_service_id'] = section_service_id
+        payload['section_name'] = section_name
         payload['position_name'] = position_name
 
         serializer = PositionPPERenewalRuleSerializer(rule, data=payload, partial=True)
@@ -1257,6 +1392,146 @@ class SettingsPPEDepartmentRuleDetailApiView(APIView):
             return permission_error
 
         rule = get_object_or_404(PositionPPERenewalRule, pk=pk)
+        rule.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+def ensure_can_manage_exam_norms(request):
+    role = get_effective_user_role(request.user)
+    if role in [UserRole.ADMIN, UserRole.TB_MANAGER, UserRole.WAREHOUSE_MANAGER]:
+        return None
+    return Response(
+        {"error": "У вас нет прав на управление нормами экзаменов."},
+        status=status.HTTP_403_FORBIDDEN,
+    )
+
+
+class SettingsPositionExamRuleListCreateApiView(APIView):
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        permission_error = ensure_can_manage_exam_norms(request)
+        if permission_error:
+            return permission_error
+
+        rules = PositionExamRule.objects.all()
+        serializer = PositionExamRuleSerializer(rules, many=True)
+        return Response(serializer.data)
+
+    def post(self, request):
+        permission_error = ensure_can_manage_exam_norms(request)
+        if permission_error:
+            return permission_error
+
+        position_name = ' '.join(str(request.data.get('position_name') or '').strip().split())
+        position_key = normalize_employee_position(position_name)
+        if not position_key:
+            return Response({'error': 'Выберите должность.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        raw_department_id = request.data.get('department_service_id')
+        try:
+            department_service_id = int(raw_department_id) if raw_department_id not in [None, ''] else None
+        except (TypeError, ValueError):
+            return Response({'error': 'Цех указан некорректно.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        raw_section_id = request.data.get('section_service_id')
+        try:
+            section_service_id = int(raw_section_id) if raw_section_id not in [None, ''] else None
+        except (TypeError, ValueError):
+            return Response({'error': 'Отдел указан некорректно.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        department_name = ' '.join(str(request.data.get('department_name') or '').strip().split())
+        section_name = ' '.join(str(request.data.get('section_name') or '').strip().split())
+
+        try:
+            interval_months = int(request.data.get('interval_months', 0) or 0)
+        except (TypeError, ValueError):
+            return Response({'error': 'Период сдачи экзамена должен быть числом.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if interval_months < 0:
+            return Response({'error': 'Период сдачи экзамена не может быть отрицательным.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        rule, _ = PositionExamRule.objects.update_or_create(
+            department_service_id=department_service_id,
+            section_service_id=section_service_id,
+            position_key=position_key,
+            defaults={
+                'department_name': department_name,
+                'section_name': section_name,
+                'position_name': position_name,
+                'interval_months': interval_months,
+            },
+        )
+        serializer = PositionExamRuleSerializer(rule)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+class SettingsPositionExamRuleDetailApiView(APIView):
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def put(self, request, pk):
+        permission_error = ensure_can_manage_exam_norms(request)
+        if permission_error:
+            return permission_error
+
+        rule = get_object_or_404(PositionExamRule, pk=pk)
+
+        try:
+            interval_months = int(request.data.get('interval_months', rule.interval_months) or 0)
+        except (TypeError, ValueError):
+            return Response({'error': 'Период сдачи экзамена должен быть числом.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if interval_months < 0:
+            return Response({'error': 'Период сдачи экзамена не может быть отрицательным.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if request.data.get('position_name') is not None:
+            position_name = ' '.join(str(request.data.get('position_name') or '').strip().split())
+            position_key = normalize_employee_position(position_name)
+            if not position_key:
+                return Response({'error': 'Выберите должность.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            raw_department_id = request.data.get('department_service_id')
+            try:
+                department_service_id = int(raw_department_id) if raw_department_id not in [None, ''] else None
+            except (TypeError, ValueError):
+                return Response({'error': 'Цех указан некорректно.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            raw_section_id = request.data.get('section_service_id')
+            try:
+                section_service_id = int(raw_section_id) if raw_section_id not in [None, ''] else None
+            except (TypeError, ValueError):
+                return Response({'error': 'Отдел указан некорректно.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            department_name = ' '.join(str(request.data.get('department_name') or '').strip().split())
+            section_name = ' '.join(str(request.data.get('section_name') or '').strip().split())
+
+            conflict_exists = PositionExamRule.objects.filter(
+                department_service_id=department_service_id,
+                section_service_id=section_service_id,
+                position_key=position_key,
+            ).exclude(pk=rule.pk).exists()
+            if conflict_exists:
+                return Response({'error': 'Норма для этой должности уже существует.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            rule.department_service_id = department_service_id
+            rule.department_name = department_name
+            rule.section_service_id = section_service_id
+            rule.section_name = section_name
+            rule.position_name = position_name
+
+        rule.interval_months = interval_months
+        rule.save()
+        serializer = PositionExamRuleSerializer(rule)
+        return Response(serializer.data)
+
+    def delete(self, request, pk):
+        permission_error = ensure_can_manage_exam_norms(request)
+        if permission_error:
+            return permission_error
+
+        rule = get_object_or_404(PositionExamRule, pk=pk)
         rule.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -1584,12 +1859,8 @@ def normalize_size_value(raw_value):
 
 
 def get_product_available_sizes(product_id: int) -> list:
-    """
-    Returns list of available sizes for a product with their remaining quantities.
-    """
     arrivals = PPEArrival.objects.filter(ppeproduct_id=product_id)
     
-    # Collect all arrived sizes and their quantities
     arrived_by_size = {}
     for arrival in arrivals:
         breakdown = arrival.size_breakdown if isinstance(arrival.size_breakdown, dict) else {}
@@ -1610,7 +1881,6 @@ def get_product_available_sizes(product_id: int) -> list:
                 except (TypeError, ValueError):
                     pass
     
-    # Calculate issued quantities per size
     issued_items = (
         Item.objects
         .filter(
@@ -1629,7 +1899,6 @@ def get_product_available_sizes(product_id: int) -> list:
         if issued_size:
             issued_by_size[issued_size] = issued_by_size.get(issued_size, 0) + 1
     
-    # Calculate remaining and build result
     result = []
     for norm_size, arrived_qty in arrived_by_size.items():
         issued_qty = issued_by_size.get(norm_size, 0)
@@ -1640,7 +1909,6 @@ def get_product_available_sizes(product_id: int) -> list:
                 'remaining': remaining,
             })
     
-    # Sort by size (try numeric first, then alphabetic)
     def sort_key(item):
         try:
             return (0, float(item['size']))
@@ -1695,7 +1963,6 @@ def get_product_size_remaining_quantity(product_id: int, size_value: str) -> int
 
 
 def get_product_total_remaining_quantity(product_id: int) -> int:
-    """Remaining stock for products that have no per-employee size (e.g. плащ, подшлемник)."""
     arrivals = PPEArrival.objects.filter(ppeproduct_id=product_id)
     arrived_quantity = 0
     for arrival in arrivals:
@@ -1733,7 +2000,7 @@ SFACE_MODEL_URL = 'https://github.com/opencv/opencv_zoo/raw/main/models/face_rec
 
 def _load_cv2_module():
     try:
-        import cv2  # type: ignore
+        import cv2
         return cv2
     except Exception:
         return None
@@ -2117,11 +2384,6 @@ def estimate_face_blink(images: list[Image.Image]) -> dict:
 
 
 def estimate_head_pose_direction(images: list, required_direction: str) -> dict:
-    """
-    Estimates head pose (yaw/pitch) across frames using YuNet landmarks + solvePnP.
-    Checks if the user turned their head in the required direction.
-    Returns {'passed': bool, 'max_right_yaw': float, 'max_left_yaw': float, ...}
-    """
     cv2 = _load_cv2_module()
     if cv2 is None:
         return {'passed': True, 'reason': 'cv2_unavailable_skipped'}
@@ -2130,13 +2392,12 @@ def estimate_head_pose_direction(images: list, required_direction: str) -> dict:
     if detector is None:
         return {'passed': True, 'reason': 'detector_unavailable_skipped'}
 
-    # Generic 3D face model (approximate mm, nose tip at origin)
     face_3d = np.array([
-        (0.0, 0.0, 0.0),           # Nose tip
-        (-43.3, 32.7, -26.0),      # Right eye (person's right)
-        (43.3, 32.7, -26.0),       # Left eye (person's left)
-        (-28.9, -28.9, -24.1),     # Right mouth corner
-        (28.9, -28.9, -24.1),      # Left mouth corner
+        (0.0, 0.0, 0.0),
+        (-43.3, 32.7, -26.0),
+        (43.3, 32.7, -26.0),
+        (-28.9, -28.9, -24.1),
+        (28.9, -28.9, -24.1),
     ], dtype=np.float64)
 
     yaw_values = []
@@ -2160,7 +2421,6 @@ def estimate_head_pose_direction(images: list, required_direction: str) -> dict:
 
         best_face = max(faces, key=lambda f: float(f[2]) * float(f[3]))
 
-        # YuNet: [x, y, w, h, x_re, y_re, x_le, y_le, x_nt, y_nt, x_rcm, y_rcm, x_lcm, y_lcm, score]
         x_nt, y_nt = float(best_face[8]), float(best_face[9])
         x_re, y_re = float(best_face[4]), float(best_face[5])
         x_le, y_le = float(best_face[6]), float(best_face[7])
@@ -2201,7 +2461,6 @@ def estimate_head_pose_direction(images: list, required_direction: str) -> dict:
             continue
 
     if not yaw_values:
-        # If no valid pose detected, skip this check (fail gracefully)
         return {'passed': True, 'reason': 'no_valid_pose_skipped', 'frames_analyzed': 0}
 
     yaw_threshold = float(getattr(settings, 'FACE_ID_HEAD_POSE_YAW_THRESHOLD', 15.0))
@@ -2503,7 +2762,6 @@ def format_remaining_period_ru(months: int) -> str:
 
 
 def _build_rules_dict_for_product(product_id):
-    """Pre-fetch renewal rules for one product into a (dept_id, pos_key) → months dict."""
     rules = {}
     for rule in PositionPPERenewalRule.objects.filter(ppeproduct_id=product_id).only(
         'department_service_id', 'position_key', 'renewal_months'
@@ -2513,7 +2771,6 @@ def _build_rules_dict_for_product(product_id):
 
 
 def _renewal_months_from_snapshot(snapshot, rules_by_key, default_months):
-    """O(1) renewal-months lookup using pre-fetched rules dict."""
     dept = (snapshot or {}).get('department') or {}
     try:
         dept_id = int(dept.get('id') or 0) or None
@@ -2544,7 +2801,6 @@ def get_due_soon_product_latest_item_ids(days: int = 30, product_name: str = 'Sp
     if not target_product:
         return []
 
-    # 1 query: all rules for this product → dict
     rules_by_key = _build_rules_dict_for_product(target_product.id)
     default_months = int(target_product.renewal_months or 0)
 
@@ -2579,7 +2835,6 @@ def get_due_soon_product_latest_item_ids(days: int = 30, product_name: str = 'Sp
 
 
 def get_overdue_product_latest_item_ids(product_id: int | None = None):
-    """Returns item IDs for which the Следующая выдача date has already passed."""
     now_dt = timezone.now()
 
     if product_id is not None:
@@ -2587,7 +2842,6 @@ def get_overdue_product_latest_item_ids(product_id: int | None = None):
         if not target_product:
             return []
 
-        # 1 query: all rules for this product → dict
         rules_by_key = _build_rules_dict_for_product(target_product.id)
         default_months = int(target_product.renewal_months or 0)
 
@@ -2620,8 +2874,6 @@ def get_overdue_product_latest_item_ids(product_id: int | None = None):
 
         return result_ids
     else:
-        # Get all overdue items (any product)
-        # 2 queries: all rules + all active products → dicts
         rules_by_key = {}
         for rule in PositionPPERenewalRule.objects.only(
             'department_service_id', 'position_key', 'ppeproduct_id', 'renewal_months'
@@ -2751,13 +3003,6 @@ def build_employee_table_rows(employee_queryset, include_issue_history=False):
 
 
 def get_due_soon_employee_ppe_rows(days: int = 30):
-    """
-    Returns all due-soon rows for the given period (no product/search filtering).
-    Filtering is done in the caller to avoid running the heavy DB query twice.
-
-    Performance: PositionPPERenewalRule is fetched ONCE into memory via
-    build_position_ppe_rules_lookup() — eliminates N+1 DB queries.
-    """
     cache_key = f'due_soon_employee_ppe_rows:{int(days)}'
     cached_rows = cache.get(cache_key)
     if cached_rows is not None:
@@ -2766,7 +3011,6 @@ def get_due_soon_employee_ppe_rows(days: int = 30):
     now_dt = timezone.now()
     deadline = now_dt + dt.timedelta(days=days)
 
-    # Pre-fetch ALL renewal rules in a single query — avoids 2 queries per pair
     dept_lookup, global_lookup = build_position_ppe_rules_lookup()
 
     latest_items = (
@@ -2779,7 +3023,6 @@ def get_due_soon_employee_ppe_rows(days: int = 30):
     )
     attach_employee_snapshots(latest_items)
 
-    # Keep only the most recent item per (employee, product) pair
     latest_by_pair = {}
     for item in latest_items:
         products = [p for p in item.ppeproduct.all() if p.is_active]
@@ -2790,7 +3033,6 @@ def get_due_soon_employee_ppe_rows(days: int = 30):
 
     rows = []
     for item, product in latest_by_pair.values():
-        # O(1) dict lookup instead of 2 DB queries
         renewal_months = lookup_effective_renewal_months(
             product, item.employee, dept_lookup, global_lookup
         )
@@ -2942,36 +3184,31 @@ class AllEmployeeApiView(APIView):
 
 
 def _compute_info_employee_counts(due_days: int):
-    """
-    Computes due-soon and overdue PPE counts in 3 DB queries instead of N*M queries.
-
-    Previously: N products × (1 PPEProduct query + 1 subquery + M items × 2 rule queries).
-    Now: 1 rules query + 1 products query + 1 items query with prefetch = done.
-    """
     now_dt = timezone.now()
     deadline = now_dt + dt.timedelta(days=due_days)
 
-    # Query 1: all renewal rules — prefetch into memory
     rules_by_key = {}
     for rule in PositionPPERenewalRule.objects.only(
-        'department_service_id', 'position_key', 'ppeproduct_id', 'renewal_months'
+        'department_service_id', 'section_service_id', 'position_key', 'ppeproduct_id', 'renewal_months'
     ):
-        key = (rule.department_service_id, rule.position_key, rule.ppeproduct_id)
+        key = (rule.department_service_id, rule.section_service_id, rule.position_key, rule.ppeproduct_id)
         rules_by_key[key] = int(rule.renewal_months or 0)
 
-    # Query 2: all active products
     products = list(PPEProduct.objects.filter(is_active=True).order_by('name'))
     active_product_ids = {p.id for p in products}
     product_default_months = {p.id: int(p.renewal_months or 0) for p in products}
 
-    def _renewal_months(product_id, dept_id, pos_key):
-        """O(1) lookup — no DB query."""
+    def _renewal_months(product_id, dept_id, section_id, pos_key):
         if pos_key:
-            if dept_id is not None:
-                v = rules_by_key.get((dept_id, pos_key, product_id))
+            if dept_id is not None and section_id is not None:
+                v = rules_by_key.get((dept_id, section_id, pos_key, product_id))
                 if v is not None:
                     return v
-            v = rules_by_key.get((None, pos_key, product_id))
+            if dept_id is not None:
+                v = rules_by_key.get((dept_id, None, pos_key, product_id))
+                if v is not None:
+                    return v
+            v = rules_by_key.get((None, None, pos_key, product_id))
             if v is not None:
                 return v
         return product_default_months.get(product_id, 0)
@@ -2983,10 +3220,14 @@ def _compute_info_employee_counts(due_days: int):
             dept_id = int(dept.get('id') or 0) or None
         except (TypeError, ValueError):
             dept_id = None
+        section = snapshot.get('section') or {}
+        try:
+            section_id = int(section.get('id') or 0) or None
+        except (TypeError, ValueError):
+            section_id = None
         pos_key = normalize_employee_position(snapshot.get('position', ''))
-        return dept_id, pos_key
+        return dept_id, section_id, pos_key
 
-    # Query 3: all non-deleted items + prefetch products (2 SQL queries total)
     all_items = list(
         Item.objects
         .filter(is_deleted=False)
@@ -2995,9 +3236,8 @@ def _compute_info_employee_counts(due_days: int):
         .order_by('employee_service_id', '-issued_at', '-id')
     )
 
-    # Single pass: build latest-item maps
-    latest_by_emp_product = {}  # (emp_id, prod_id) → latest item for due-soon
-    latest_by_emp = {}          # emp_id → globally latest item for overdue
+    latest_by_emp_product = {}
+    latest_by_emp = {}
 
     for item in all_items:
         if not item.issued_at:
@@ -3005,34 +3245,32 @@ def _compute_info_employee_counts(due_days: int):
         emp_id = item.employee_service_id
         if emp_id not in latest_by_emp:
             latest_by_emp[emp_id] = item
-        for product in item.ppeproduct.all():  # uses prefetch cache, no extra query
+        for product in item.ppeproduct.all():
             if product.id not in active_product_ids:
                 continue
             key = (emp_id, product.id)
             if key not in latest_by_emp_product:
                 latest_by_emp_product[key] = item
 
-    # Compute due-soon counts per product
     product_due_counts = {}
     for (emp_id, prod_id), item in latest_by_emp_product.items():
-        dept_id, pos_key = _parse_snapshot(item)
-        months = _renewal_months(prod_id, dept_id, pos_key)
+        dept_id, section_id, pos_key = _parse_snapshot(item)
+        months = _renewal_months(prod_id, dept_id, section_id, pos_key)
         if months <= 0:
             continue
         due_date = add_calendar_months(item.issued_at, months)
         if now_dt <= due_date < deadline:
             product_due_counts[prod_id] = product_due_counts.get(prod_id, 0) + 1
 
-    # Compute overdue count
     overdue_count = 0
     for emp_id, item in latest_by_emp.items():
         if not item.issued_at:
             continue
-        dept_id, pos_key = _parse_snapshot(item)
-        for product in item.ppeproduct.all():  # uses prefetch cache
+        dept_id, section_id, pos_key = _parse_snapshot(item)
+        for product in item.ppeproduct.all():
             if product.id not in active_product_ids:
                 continue
-            months = _renewal_months(product.id, dept_id, pos_key)
+            months = _renewal_months(product.id, dept_id, section_id, pos_key)
             if months <= 0:
                 continue
             if add_calendar_months(item.issued_at, months) < now_dt:
@@ -3040,6 +3278,77 @@ def _compute_info_employee_counts(due_days: int):
                 break
 
     return products, product_due_counts, overdue_count
+
+
+def _latest_exam_records_by_employee():
+    records = (
+        EmployeeExamRecord.objects
+        .exclude(next_exam_date__isnull=True)
+        .order_by('employee_slug', '-exam_date', '-id')
+    )
+    latest_by_slug = {}
+    for record in records:
+        if record.employee_slug not in latest_by_slug:
+            latest_by_slug[record.employee_slug] = record
+    return latest_by_slug
+
+
+def _compute_exam_due_overdue_counts(due_days: int):
+    today = timezone.now().date()
+    threshold = today + dt.timedelta(days=due_days)
+
+    due_count = 0
+    overdue_count = 0
+    for record in _latest_exam_records_by_employee().values():
+        if record.next_exam_date < today:
+            overdue_count += 1
+        elif record.next_exam_date < threshold:
+            due_count += 1
+
+    return due_count, overdue_count
+
+
+def build_exam_employee_rows(due_days: int, overdue: bool):
+    today = timezone.now().date()
+    threshold = today + dt.timedelta(days=due_days)
+
+    matching = {}
+    for slug, record in _latest_exam_records_by_employee().items():
+        if overdue:
+            if record.next_exam_date < today:
+                matching[slug] = record
+        elif today <= record.next_exam_date < threshold:
+            matching[slug] = record
+
+    if not matching:
+        return []
+
+    employee_map = fetch_employees_map_by_slugs(list(matching.keys()))
+
+    rows = []
+    for slug, record in matching.items():
+        employee_snapshot = employee_map.get(slug)
+        if not employee_snapshot:
+            continue
+        rows.append({
+            'id': employee_snapshot.get('id'),
+            'slug': None,
+            'employee_slug': employee_snapshot.get('slug'),
+            'employee': employee_snapshot,
+            'issued_at': None,
+            'next_due_date': None,
+            'issued_by_info': None,
+            'ppeproduct_info': [],
+            'issue_history': [],
+            'history_date': None,
+            'history_user': None,
+            'isActive': True,
+            'exam_date': record.exam_date.isoformat() if record.exam_date else None,
+            'next_exam_date': record.next_exam_date.isoformat() if record.next_exam_date else None,
+            'exam_result': record.result,
+        })
+
+    return rows
 
 
 class InfoEmployeeApiView(APIView):
@@ -3079,11 +3388,15 @@ class InfoEmployeeApiView(APIView):
         ]
         due_counts = {p.name: product_due_counts.get(p.id, 0) for p in products}
 
+        exam_due_count, exam_overdue_count = _compute_exam_due_overdue_counts(due_days)
+
         return Response({
             "due_days": due_days,
             "all_employee_count": all_employees_count,
             "all_active_employee_count": due_spez_count,
             "due_spez_item_count": due_spez_count,
+            "exam_due_count": exam_due_count,
+            "exam_overdue_count": exam_overdue_count,
             "due_product_counts": due_counts,
             "due_products": due_products,
             "overdue_count": overdue_count,
@@ -3132,10 +3445,8 @@ class DueSoonEmployeePPEApiView(APIView):
         search = str(request.query_params.get('search', '')).strip()
         search_lower = search.lower()
 
-        # Single DB call — filter in Python to avoid a second expensive query
         all_rows = get_due_soon_employee_ppe_rows(days=due_days)
 
-        # Build product counts from all rows (no product/search filter)
         product_counts = {}
         for row in all_rows:
             current = product_counts.get(row['product_id'])
@@ -3148,7 +3459,6 @@ class DueSoonEmployeePPEApiView(APIView):
             else:
                 current['due_count'] += 1
 
-        # Apply product_id and search filters in memory
         filtered_rows = all_rows
         if product_id is not None:
             filtered_rows = [r for r in filtered_rows if r['product_id'] == product_id]
@@ -3543,6 +3853,10 @@ class FilterDataApiView(APIView):
             overdue_item_ids = get_overdue_product_latest_item_ids(product_id=None)
             items = base_items_qs.filter(id__in=overdue_item_ids).distinct()
 
+        elif key in ("exam_due", "exam_overdue"):
+            rows = build_exam_employee_rows(due_days=due_days, overdue=(key == "exam_overdue"))
+            return Response(rows)
+
         elif key:
             due_item_ids = get_due_soon_product_latest_item_ids(
                 days=due_days,
@@ -3551,24 +3865,11 @@ class FilterDataApiView(APIView):
             )
             items = base_items_qs.filter(id__in=due_item_ids).distinct()
 
-        # elif key == "Принтеры":
-        #     computers = base_qs.filter(printer__isnull=False).exclude(printer__name="Нет").distinct()
 
-        # elif key == "Сканеры":
-        #     computers = base_qs.filter(scaner__isnull=False).exclude(scaner__name="Нет").distinct()
 
-        # elif key == "МФУ":
-        #     computers = base_qs.filter(mfo__isnull=False).exclude(mfo__name="Нет").distinct()
 
-        # elif key == "Интернет":
-        #     computers = base_qs.filter(internet=True).distinct()
 
-        # elif key == "Нет интернета":
-        #     computers = base_qs.filter(internet=False).distinct()
 
-        # elif key == "Веб-камеры":
-        #     computers = base_qs.filter(type_webcamera__isnull=False).exclude(
-        #         type_webcamera__name="Нет").distinct()
 
         else:
             return Response({"error": "Invalid key value"}, status=400)
@@ -4065,6 +4366,74 @@ class ItemDetailApiView(APIView):
             ],
             "ppe_products": ppe_products_payload,
         })
+
+
+EXAM_RECORD_EDIT_ROLES = [UserRole.ADMIN, UserRole.TB_MANAGER, UserRole.WAREHOUSE_MANAGER]
+
+
+class EmployeeExamRecordListCreateApiView(APIView):
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, slug, *args, **kwargs):
+        records = EmployeeExamRecord.objects.filter(employee_slug=slug)
+        serializer = EmployeeExamRecordSerializer(records, many=True)
+
+        employee_payload = fetch_employee_by_slug_or_404(slug)
+        exam_rule = get_effective_position_exam_rule(employee_payload) if employee_payload else None
+
+        return Response({
+            'results': serializer.data,
+            'exam_interval_months': int(exam_rule.interval_months) if exam_rule else None,
+        })
+
+    def post(self, request, slug, *args, **kwargs):
+        role = get_effective_user_role(request.user)
+        if role not in EXAM_RECORD_EDIT_ROLES:
+            return Response({"error": "Not allowed to add exam records"}, status=status.HTTP_403_FORBIDDEN)
+
+        serializer = EmployeeExamRecordSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        serializer.save(employee_slug=slug, created_by=request.user)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+class EmployeeExamRecordDetailApiView(APIView):
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def _get_object(self, slug, pk):
+        return EmployeeExamRecord.objects.filter(employee_slug=slug, pk=pk).first()
+
+    def put(self, request, slug, pk, *args, **kwargs):
+        role = get_effective_user_role(request.user)
+        if role not in EXAM_RECORD_EDIT_ROLES:
+            return Response({"error": "Not allowed to edit exam records"}, status=status.HTTP_403_FORBIDDEN)
+
+        record = self._get_object(slug, pk)
+        if not record:
+            return Response({"error": "Запись не найдена"}, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = EmployeeExamRecordSerializer(record, data=request.data, partial=True)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        serializer.save()
+        return Response(serializer.data)
+
+    def delete(self, request, slug, pk, *args, **kwargs):
+        role = get_effective_user_role(request.user)
+        if role not in EXAM_RECORD_EDIT_ROLES:
+            return Response({"error": "Not allowed to delete exam records"}, status=status.HTTP_403_FORBIDDEN)
+
+        record = self._get_object(slug, pk)
+        if not record:
+            return Response({"error": "Запись не найдена"}, status=status.HTTP_404_NOT_FOUND)
+
+        record.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class ItemHistoryCreateApiView(APIView):
@@ -4595,7 +4964,6 @@ class PPEStatisticsApiView(APIView):
 
 
 class PublicPPEStockApiView(APIView):
-    """Public, no-auth endpoint for the warehouse-info kiosk display."""
     authentication_classes = []
     permission_classes = [AllowAny]
 
@@ -4610,11 +4978,6 @@ class PublicPPEStockApiView(APIView):
 
 
 class PublicWarehouseStatusApiView(APIView):
-    """Public, no-auth endpoint for the warehouse-info kiosk display.
-
-    Считаем склад "открытым", пока хотя бы один сотрудник с ролью
-    "Складской рабочий" авторизован в системе (у него есть незавершившийся токен).
-    """
     authentication_classes = []
     permission_classes = [AllowAny]
 
@@ -4989,7 +5352,9 @@ class ItemAddApiView(APIView):
         source_employee = None
         if source_item:
             attach_employee_snapshots([source_item])
-            source_employee = build_employee_snapshot(source_item.employee_snapshot)
+            source_employee = build_employee_snapshot(
+                getattr(source_item, '_employee_snapshot_override', None) or source_item.employee_snapshot
+            )
 
         if source_employee is None:
             source_employee = fetch_employee_by_slug_or_404(slug)
@@ -5133,7 +5498,6 @@ class ItemAddApiView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Create pending issue instead of directly creating Item
         pending_issue = PendingItemIssue(
             ppeproduct_ids=[p.id for p in products],
             ppe_sizes=normalized_sizes,
@@ -5145,7 +5509,6 @@ class ItemAddApiView(APIView):
         verified_image_payload = request.data.get('verified_image')
         if verified_image_payload:
             try:
-                # Save verified image to pending issue
                 if verified_image_payload.startswith('data:image'):
                     header, base64_data = verified_image_payload.split(',', 1)
                 else:
@@ -5157,7 +5520,7 @@ class ItemAddApiView(APIView):
                     save=False
                 )
             except Exception:
-                pass  # Not critical for pending issue
+                pass
 
         pending_issue.save()
 
@@ -5391,7 +5754,6 @@ class ItemStockCheckApiView(APIView):
 
 
 class ItemAvailableSizesApiView(APIView):
-    """Returns all available sizes for a PPE product with their remaining quantities."""
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAuthenticated]
 
@@ -5412,271 +5774,55 @@ class ItemAvailableSizesApiView(APIView):
         }, status=status.HTTP_200_OK)
 
 
-# class FilterOptionsAPIView(APIView):
-#     permission_classes = [AllowAny]
-
-#     def get(self, request, *args, **kwargs):
-#         departments = Department.objects.all().values('id', 'name')
-#         sections = Section.objects.all().values('id', 'name')
-#         ip_addresses = (
-#             Compyuter.objects
-#             .exclude(ipadresss__isnull=True)
-#             .exclude(ipadresss__exact='')
-#             .values_list('ipadresss', flat=True)
-#             .distinct()
-#         )
-#         type_compyuters = TypeCompyuter.objects.all().values('id', 'name')
-#         history_model = Compyuter.history.model
-#         users = (
-#             history_model.objects
-#             .exclude(history_user__isnull=True)
-#             .values_list('history_user__username', flat=True)
-#             .distinct()
-#             .order_by(Lower('history_user__username'))
-#         )
-#         data = {
-#             'departments': list(departments),
-#             'sections': list(sections),
-#             'ip_addresses': list(ip_addresses),
-#             'type_compyuters': list(type_compyuters),
-#             'users': list(users),
-#         }
-#         return Response(data)
-
-
-
-#
-
-# class AddCompyuterApiView(APIView):
-#     authentication_classes = [TokenAuthentication]
-#     permission_classes = [IsAuthenticated]
-
-#     @staticmethod
-#     def post(request, *args, **kwargs):
-#         request.data['addedUser'] = request.user.id
-#         serializer = AddCompyuterSerializer(data=request.data, context={'request': request})
-#         if serializer.is_valid():
-#             instance = serializer.save()
-#             update_change_reason(instance, f"Создано пользователем {request.user.username}")
-#             return Response(serializer.data, status=status.HTTP_201_CREATED)
-#         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-
-# def get_or_create_safe(model, name):
-#     if not name:
-#         return None
-#     obj = model.objects.filter(name=name.strip()).first()
-#     if not obj:
-#         obj = model.objects.create(name=name.strip())
-#     return obj
-
-
-# class AddCompyuterWithJsonApiView(APIView):
-#     def post(self, request):
-#         data = request.data
-
-#         try:
-#             type_compyuter = get_or_create_safe(TypeCompyuter, data.get("type_compyuter"))
-#             motherboard = get_or_create_safe(Motherboard, data.get("motherboard"))
-#             motherboard_model = get_or_create_safe(MotherboardModel, data.get("motherboard_model"))
-#             CPU_obj = get_or_create_safe(CPU, data.get("CPU"))
-#             generation = get_or_create_safe(Generation, data.get("generation"))
-#             frequency = get_or_create_safe(Frequency, data.get("frequency"))
-#             SSD_obj = get_or_create_safe(SSD, data.get("SSD"))
-#             disk_type = get_or_create_safe(DiskType, data.get("disk_type"))
-#             RAM_type = get_or_create_safe(RAMType, data.get("RAM_type"))
-#             ram_size = get_or_create_safe(RAMSize, data.get("RAMSize"))
-#         except Exception as e:
-#             return Response({"error": f"ForeignKey obyektlarini yaratishda xatolik: {str(e)}"},
-#                             status=status.HTTP_400_BAD_REQUEST)
-
-#         try:
-#             internet = data.get("Internet")
-#             seal_number = data.get("seal_number")
-
-#             comp = Compyuter.objects.create(
-#                 user=data.get("user") or None,
-#                 ipadresss=data.get("ipadresss") or None,
-#                 mac_adress=data.get("mac_adress") or None,
-#                 seal_number=seal_number.strip() if seal_number else "",
-#                 slug=slugify(f"computers/{data.get('mac_adress')}"),
-#                 type_compyuter=type_compyuter,
-#                 motherboard=motherboard,
-#                 motherboard_model=motherboard_model,
-#                 CPU=CPU_obj,
-#                 generation=generation,
-#                 frequency=frequency,
-#                 SSD=SSD_obj,
-#                 disk_type=disk_type,
-#                 RAM_type=RAM_type,
-#                 RAMSize=ram_size,
-#                 internet=internet,
-#                 departament=get_or_create_safe(Department, data.get("departament")),
-#                 warehouse_manager=get_or_create_safe(WarehouseManager, data.get("warehouse_manager")),
-#                 GPU=get_or_create_safe(GPU, data.get("GPU")),
-#             )
-#         except Exception as e:
-#             return Response({"error": f"Kompyuter obyektini yaratishda xatolik: {str(e)}"},
-#                             status=status.HTTP_400_BAD_REQUEST)
-
-#         try:
-#             def handle_m2m(field_name, model_class):
-#                 items = data.get(field_name)
-#                 if not items:
-#                     return
-#                 if isinstance(items, str):
-#                     items = [x.strip() for x in items.split(",")]
-#                 for item in items:
-#                     if item and item.lower() != "none":
-#                         obj = get_or_create_safe(model_class, item)
-#                         getattr(comp, field_name).add(obj)
-
-#             handle_m2m("type_webcamera", TypeWebCamera)
-#             handle_m2m("model_webcam", ModelWebCamera)
-#             handle_m2m("type_monitor", Monitor)
-
-#             comp.save()
-#         except Exception as e:
-#             return Response({"error": f"ManyToMany ma'lumotlarni qo'shishda xatolik: {str(e)}"},
-#                             status=status.HTTP_400_BAD_REQUEST)
-
-#         serializer = CompyuterSerializer(comp)
-#         return Response(serializer.data, status=status.HTTP_201_CREATED)
-
-
-# def get_or_create_model(model, field_name, value):
-#     if not value:
-#         return None
-#     obj, created = model.objects.get_or_create(**{field_name: value})
-#     return obj
-
-
-# class GetTexnologyFromAgent(APIView):
-#     permission_classes = [AllowAny]
-
-#     def post(self, request, *args, **kwargs):
-#         data = request.data
-#         ipadresss = data.get("ipadresss")
-#         mac_address = data.get("mac_adress")
-#         print(data)
-#         if not mac_address or not ipadresss:
-#             return Response({"error": "IP and MAC address are required"}, status=400)
-
-#         with transaction.atomic():
-#             # Find existing computer by mac_address and ipadresss
-#             comp = Compyuter.objects.filter(mac_adress=mac_address, ipadresss=ipadresss).first()
-#             created = False
-
-#             if not comp:
-#                 # Create new computer if not found
-#                 comp = Compyuter(mac_adress=mac_address, ipadresss=ipadresss)
-#                 created = True
-
-#             # Simple fields
-#             simple_fields = ["user", "slug", "internet"]
-#             for field in simple_fields:
-#                 if field in data:
-#                     setattr(comp, field, data.get(field, None))
-
-#             # ForeignKey fields (create if not exists)
-#             fk_fields = {
-#                 "departament": Department,
-#                 "warehouse_manager": WarehouseManager,
-#                 "type_compyuter": TypeCompyuter,
-#                 "motherboard": Motherboard,
-#                 "motherboard_model": MotherboardModel,
-#                 "CPU": CPU,
-#                 "generation": Generation,
-#                 "frequency": Frequency,
-#                 "HDD": HDD,
-#                 "SSD": SSD,
-#                 "disk_type": DiskType,
-#                 "RAM_type": RAMType,
-#                 "RAMSize": RAMSize,
-#                 "GPU": GPU,
-#             }
-
-#             for field, model in fk_fields.items():
-#                 value = data.get(field)
-#                 if value:
-#                     obj = model.objects.filter(name=value).first()
-#                     if not obj:
-#                         obj = model.objects.create(name=value)
-#                     setattr(comp, field, obj)
-#                 elif not getattr(comp, field):
-#                     obj = model.objects.filter(name="Нет").first()
-#                     if not obj:
-#                         obj = model.objects.create(name="Нет")
-#                     setattr(comp, field, obj)
-
-#             if not comp.slug:
-#                 # comp.slug = f"computers/{comp.mac_adress}"
-#                 comp.slug = slugify(f"computers/{mac_address}")
-
-#             comp.internet = data.get("Internet")
-#             print(comp)
-#             # Get any admin user as a fallback for the agent
-#             admin_user = User.objects.filter(is_staff=True).first()
-#             if admin_user:
-#                 # Set for history
-#                 comp._history_user = admin_user
-#                 # Set as updated user
-#                 comp.updatedUser = admin_user
-
-#             # Set appropriate change reason
-#             # update_change_reason(comp, f"Автоматическое обновление через агент")
-
-#             comp.save()
-#             # ManyToMany fields (clear and add new)
-#             m2m_fields = {
-#                 # "printer": Printer,
-#                 # "scaner": Scaner,
-#                 "type_webcamera": TypeWebCamera,
-#                 "model_webcam": ModelWebCamera,
-#                 "type_monitor": Monitor,
-#             }
-
-#             for field, model in m2m_fields.items():
-#                 values = data.get(field, [])
-#                 if isinstance(values, str):
-#                     values = [values]  # Convert single string to list
-
-#                 if values:
-#                     objs = [model.objects.get_or_create(name=value)[0] for value in values]
-#                     getattr(comp, field).set(objs)
-
-#         message = "Update successful" if not created else "OK"
-#         return Response({"message": message, "created": created})
 
 
 
 
-# class EditCompyuterApiView(APIView):
-#     authentication_classes = [TokenAuthentication]
-#     permission_classes = [IsAuthenticated]
 
-#     @staticmethod
-#     def put(request, *args, **kwargs):
-#         instance = get_object_or_404(Compyuter, slug=kwargs.get('slug'))
-#         serializer = AddCompyuterSerializer(instance, data=request.data, context={'request': request})
-#         if serializer.is_valid():
-#             update_change_reason(instance, f"Обновлено пользователем {request.user.username}")
-#             serializer.save()
-#             return Response(serializer.data, status=status.HTTP_200_OK)
-#         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 class PendingIssueDetailApiView(APIView):
-    """Get pending issue details for signature page."""
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAuthenticated]
 
     @staticmethod
     def _build_pending_response(request, pending: PendingItemIssue):
-        """Shared serializer for pending issue details."""
         now = timezone.now()
 
-        # Check if expired
         if pending.status == PendingItemIssue.STATUS_PENDING and now > pending.expires_at:
             pending.status = PendingItemIssue.STATUS_EXPIRED
             pending.save(update_fields=["status"])
@@ -5760,7 +5906,6 @@ class PendingIssueDetailApiView(APIView):
 
 
 class PendingIssueForEmployeeApiView(APIView):
-    """Get active pending issue for a specific employee (for timer/button on list page)."""
 
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAuthenticated]
@@ -5785,7 +5930,6 @@ class PendingIssueForEmployeeApiView(APIView):
         if not pending:
             return Response({"pending": None}, status=status.HTTP_200_OK)
 
-        # Reuse shared serializer; if expired/confirmed it will return error, so handle that case here.
         now = timezone.now()
         if pending.status == PendingItemIssue.STATUS_PENDING and now > pending.expires_at:
             pending.status = PendingItemIssue.STATUS_EXPIRED
@@ -6010,11 +6154,6 @@ class IssueQRCodeDetailApiView(APIView):
 
 
 class EmployeeFaceIdExemptionApiView(APIView):
-    """
-    Sklad boshlig'i (WAREHOUSE_MANAGER) hodimlarning Face ID talab qilinishi holatini boshqarish uchun API.
-    Faqat sklad boshlig'i va admin ba'zi hodimlarning Face ID talab qilinishini change qila oladi.
-    Sklad hodimi (WAREHOUSE_STAFF) bu optsiyani change qila olmaydi.
-    """
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAuthenticated]
 
@@ -6029,7 +6168,6 @@ class EmployeeFaceIdExemptionApiView(APIView):
 
     @staticmethod
     def get(request, *args, **kwargs):
-        """Get list of employees with their Face ID requirement status."""
         permission_error = ensure_can_manage_face_id_control(request)
         if permission_error:
             return permission_error
@@ -6068,7 +6206,6 @@ class EmployeeFaceIdExemptionApiView(APIView):
 
     @staticmethod
     def patch(request, *args, **kwargs):
-        """Update Face ID requirement status for an employee."""
         permission_error = ensure_can_manage_face_id_control(request)
         if permission_error:
             return permission_error
@@ -6111,7 +6248,6 @@ class EmployeeFaceIdExemptionApiView(APIView):
 
 
 class PendingIssueConfirmApiView(APIView):
-    """Confirm pending issue with signature."""
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAuthenticated]
 
@@ -6142,7 +6278,6 @@ class PendingIssueConfirmApiView(APIView):
         if not pending:
             return Response({"error": "Запись не найдена"}, status=status.HTTP_404_NOT_FOUND)
 
-        # Check if expired
         now = timezone.now()
         if pending.status == PendingItemIssue.STATUS_PENDING and now > pending.expires_at:
             pending.status = PendingItemIssue.STATUS_EXPIRED
@@ -6158,12 +6293,10 @@ class PendingIssueConfirmApiView(APIView):
                 "item_slug": pending.confirmed_item.slug if pending.confirmed_item else None
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Get signature from request
         signature_data = request.data.get('signature')
         if not signature_data:
             return Response({"error": "Подпись обязательна"}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Step 1: employee signature
         if not pending.signature_image:
             try:
                 PendingIssueConfirmApiView._save_signature(
@@ -6184,7 +6317,6 @@ class PendingIssueConfirmApiView(APIView):
                 'message': 'Подпись сотрудника сохранена. Требуется подпись кладовщика.',
             }, status=status.HTTP_200_OK)
 
-        # Step 2: warehouse signature + final confirmation
         role = get_effective_user_role(request.user)
         if role not in [UserRole.ADMIN, UserRole.IT_CENTER, UserRole.WAREHOUSE_STAFF]:
             return Response(
@@ -6205,7 +6337,6 @@ class PendingIssueConfirmApiView(APIView):
         except Exception as e:
             return Response({"error": f"Ошибка сохранения подписи: {str(e)}"}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Now create the actual Item
         products = list(PPEProduct.objects.filter(id__in=pending.ppeproduct_ids))
         if not products:
             return Response({"error": "Средства защиты не найдены"}, status=status.HTTP_400_BAD_REQUEST)
@@ -6220,7 +6351,6 @@ class PendingIssueConfirmApiView(APIView):
         )
         item.set_employee_snapshot(pending.employee_snapshot)
 
-        # Copy verified image if exists
         if pending.verified_image:
             try:
                 item.image.save(
@@ -6242,7 +6372,6 @@ class PendingIssueConfirmApiView(APIView):
         except Exception:
             pass
 
-        # Update pending issue
         pending.status = PendingItemIssue.STATUS_CONFIRMED
         pending.confirmed_at = now
         pending.confirmed_item = item
@@ -6269,7 +6398,6 @@ class PendingIssueConfirmApiView(APIView):
 
 
 class PendingIssueDirectConfirmApiView(APIView):
-    """Direct confirmation without signatures, used by temporary modal flow."""
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAuthenticated]
 
@@ -6362,93 +6490,16 @@ class PendingIssueDirectConfirmApiView(APIView):
         }, status=status.HTTP_200_OK)
 
 
-# class GetDataByIPApiView(APIView):
-#     permission_classes = [AllowAny]
-
-#     @staticmethod
-#     def get(request, *args, **kwargs):
-#         compyuter = get_object_or_404(Compyuter, ipadresss=kwargs.get('ip'))
-#         serializer = AddCompyuterSerializer(compyuter)
-#         return Response(serializer.data, status=status.HTTP_200_OK)
 
 
-# def upload_excel(request):
-#     if request.method == "POST" and request.FILES.get("file"):
-#         file = request.FILES["file"]
-#         try:
-#             import_computers_from_excel(file)
-#             messages.success(request, "✅ Excel ma'lumotlari yuklandi!")
-#         except Exception as e:
-#             messages.error(request, f"❌ Xatolik: {e}")
-#         return redirect("upload-excel")
-#     return render(request, "upload.html")
 
 
-# # class GetComputerWithMac(APIView):
-# #     authentication_classes = [TokenAuthentication]
-# #     permission_classes = [IsAuthenticated]
 
-# #     @staticmethod
-# #     def get(request, *args, **kwargs):
-# #         mac = getmac.get_mac_address()
-# #         computer = Compyuter.objects.filter(mac_adress=mac)
-# #         print(mac, "1111111111")
-# #         serializer = CompyuterSerializer(computer, many=True)
-# #         return Response(serializer.data, status=status.HTTP_200_OK)
 
-# class GetComputerWithMac(APIView):
-#     authentication_classes = [TokenAuthentication]
-#     permission_classes = [IsAuthenticated]
 
-#     @staticmethod
-#     def get(request, *args, **kwargs):
-#         # Foydalanuvchi IP manzilini olish
-#         ip = request.META.get('REMOTE_ADDR')
 
-#         # IP orqali MAC olish (Linux yoki Windows uchun)
-#         import subprocess
-#         import platform
 
-#         if platform.system() == "Windows":
-#             result = subprocess.run(["arp", "-a"], capture_output=True, text=True)
-#             mac = None
-#             for line in result.stdout.splitlines():
-#                 if ip in line:
-#                     mac = line.split()[1]
-#                     break
-#         else:
-#             result = subprocess.run(["arp", "-n", ip], capture_output=True, text=True)
-#             mac = result.stdout.split()[3] if result.stdout else None
 
-#         # Kompyuter qidirish с оптимизацией
-#         computer = Employee.objects.select_related(
-#             'departament', 
-#             'section', 
-#             'warehouse_manager',
-#             'type_compyuter',
-#             'motherboard',
-#             'motherboard_model',
-#             'CPU',
-#             'generation',
-#             'frequency',
-#             'HDD',
-#             'SSD',
-#             'disk_type',
-#             'RAM_type',
-#             'RAMSize',
-#             'GPU',
-#             'addedUser',
-#             'updatedUser'
-#         ).prefetch_related(
-#             'printer',
-#             'scaner',
-#             'mfo',
-#             'type_webcamera',
-#             'model_webcam',
-#             'type_monitor',
-#             'program'
-#         ).filter(mac_adress=mac)
+
         
-#         serializer = EmployeeSerializer(computer, many=True)
-#         return Response(serializer.data, status=status.HTTP_200_OK)
 

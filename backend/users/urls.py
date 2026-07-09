@@ -1,4 +1,3 @@
-# accounts/urls.py
 from django.urls import path
 from .views import BnpzIdAccessCheckAPIView, BnpzIdLoginAPIView, FaceIdLoginAPIView, HeartbeatAPIView, LoginAPIView, LogoutAPIView, UserInfoView, TokenStatusAPIView, RegisterAPIView
 from .views import RolePageAccessSettingsAPIView, SettingsUsersListCreateAPIView, SettingsUsersDetailAPIView

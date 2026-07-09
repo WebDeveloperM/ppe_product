@@ -600,7 +600,6 @@ class EmployeeServiceBaseImageChangeLogDetailApiView(APIView):
             'metadata': '{"origin": "tb-project"}',
         }
 
-        # Remove None values
         payload = {k: v for k, v in payload.items() if v is not None and v != ''}
 
         files = None
@@ -644,13 +643,19 @@ class EmployeeServiceEmployeeDetailApiView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE
             )
 
+        role = get_effective_user_role(request.user)
+
         if 'base_image' in request.FILES:
-            role = get_effective_user_role(request.user)
             if role not in [UserRole.ADMIN, UserRole.WAREHOUSE_STAFF]:
                 return Response(
                     {"error": "Only admin and warehouse staff can update employee base image"},
                     status=status.HTTP_403_FORBIDDEN,
                 )
+        elif role not in [UserRole.ADMIN, UserRole.IT_CENTER, UserRole.WAREHOUSE_STAFF]:
+            return Response(
+                {"error": "Not allowed to edit employee data"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         data = request.data
         payload = {
@@ -662,18 +667,25 @@ class EmployeeServiceEmployeeDetailApiView(APIView):
             'height': data.get('height'),
             'clothe_size': data.get('clothe_size', '').strip(),
             'shoe_size': data.get('shoe_size', '').strip(),
+            'special_clothing_size': data.get('special_clothing_size', '').strip(),
+            'jacket_size': data.get('jacket_size', '').strip(),
+            'tshirt_size': data.get('tshirt_size', '').strip(),
+            'phone_number_1': data.get('phone_number_1', '').strip(),
+            'phone_number_2': data.get('phone_number_2', '').strip(),
             'position': data.get('position', '').strip(),
             'date_of_employment': data.get('date_of_employment', ''),
             'date_of_change_position': data.get('date_of_change_position', ''),
-            'requires_face_id_checkout': str(bool(data.get('requires_face_id_checkout', False))).lower(),
-            'is_active': str(bool(data.get('is_active', True))).lower(),
-            'is_deleted': str(bool(data.get('is_deleted', False))).lower(),
+            'department_id': data.get('department_id'),
+            'section_id': data.get('section_id'),
             'department_name': data.get('department_name', '').strip(),
             'boss_full_name': data.get('boss_full_name', '').strip(),
             'section_name': data.get('section_name', '').strip(),
         }
 
-        # Remove None values
+        for bool_field in ('requires_face_id_checkout', 'is_active', 'is_deleted'):
+            if bool_field in data:
+                payload[bool_field] = str(bool(data.get(bool_field))).lower()
+
         payload = {k: v for k, v in payload.items() if v is not None and v != ''}
 
         files = None
@@ -704,7 +716,6 @@ class EmployeeServiceEmployeeDetailApiView(APIView):
             )
 
         try:
-            # Soft delete by setting is_deleted to true
             payload = {'is_deleted': 'true'}
             update_employee_payload(slug, payload)
             return Response(status=status.HTTP_204_NO_CONTENT)
