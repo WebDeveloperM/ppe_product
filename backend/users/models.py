@@ -135,7 +135,7 @@ def get_default_feature_access(role):
 
     defaults = {
         'dashboard_due_cards': True,
-        'dashboard_exam_cards': True,
+        'dashboard_exam_cards': False,
         'dashboard_export_excel': True,
         'dashboard_delete_employee': False,
         'employee_ppe_tab': True,
@@ -157,7 +157,7 @@ def get_default_feature_access(role):
     if normalized_role == UserRole.IT_CENTER:
         return {
             'dashboard_due_cards': True,
-            'dashboard_exam_cards': True,
+            'dashboard_exam_cards': False,
             'dashboard_export_excel': True,
             'dashboard_delete_employee': True,
             'employee_ppe_tab': True,
@@ -179,7 +179,7 @@ def get_default_feature_access(role):
     if normalized_role == UserRole.WAREHOUSE_STAFF:
         return {
             'dashboard_due_cards': True,
-            'dashboard_exam_cards': True,
+            'dashboard_exam_cards': False,
             'dashboard_export_excel': True,
             'dashboard_delete_employee': False,
             'employee_ppe_tab': True,

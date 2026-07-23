@@ -96,7 +96,7 @@ export const getDefaultFeatureAccess = (role: NormalizedRole): FeatureAccess => 
   if (role === 'it_center') {
     return {
       dashboard_due_cards: true,
-      dashboard_exam_cards: true,
+      dashboard_exam_cards: false,
       dashboard_export_excel: true,
       dashboard_delete_employee: true,
       employee_ppe_tab: true,
@@ -120,7 +120,7 @@ export const getDefaultFeatureAccess = (role: NormalizedRole): FeatureAccess => 
   if (role === 'warehouse_staff') {
     return {
       dashboard_due_cards: true,
-      dashboard_exam_cards: true,
+      dashboard_exam_cards: false,
       dashboard_export_excel: true,
       dashboard_delete_employee: false,
       employee_ppe_tab: true,
@@ -143,7 +143,7 @@ export const getDefaultFeatureAccess = (role: NormalizedRole): FeatureAccess => 
 
   return {
     dashboard_due_cards: true,
-    dashboard_exam_cards: true,
+    dashboard_exam_cards: false,
     dashboard_export_excel: true,
     dashboard_delete_employee: false,
     employee_ppe_tab: true,

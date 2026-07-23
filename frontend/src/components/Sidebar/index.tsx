@@ -31,6 +31,92 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
   const canManageExamNorms = role === 'admin' || role === 'tb_manager' || role === 'warehouse_manager';
   const canManageFaceIdControl = featureAccess.face_id_control;
   const isSettingsRoute = pathname === '/nastroyka' || pathname.startsWith('/nastroyka/');
+  const isSizRoute =
+    pathname === '/dashboard/warehouse-info' ||
+    pathname.includes('/ppe-issuance') ||
+    pathname.includes('/ppe-arrival') ||
+    pathname.includes('/statistics') ||
+    pathname.includes('/nastroyka/daily-ppe-issued') ||
+    pathname.includes('/nastroyka/base-image-change-logs');
+  const sizMenuItems = [
+    canSeeDashboard
+      ? {
+          to: '/ppe-issuance',
+          label: 'Выдача СИЗ',
+          icon: (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M12 4V16M12 16L7 11M12 16L17 11" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+              <path d="M5 19H19" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+            </svg>
+          ),
+        }
+      : null,
+    canSeeDashboard
+      ? {
+          to: '/dashboard/warehouse-info',
+          label: 'Склад СИЗ',
+          icon: (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+            </svg>
+          ),
+        }
+      : null,
+    canSeePPEArrival
+      ? {
+          to: '/ppe-arrival',
+          label: 'Прием СИЗ',
+          icon: (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M19 9H15V3H9V9H5L12 16L19 9Z" fill="currentColor"/>
+              <path d="M5 18V20H19V18H5Z" fill="currentColor"/>
+            </svg>
+          ),
+        }
+      : null,
+    canSeeStatistics
+      ? {
+          to: '/statistics',
+          label: 'Статистика',
+          icon: (
+            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M2.25 15.75C1.83579 15.75 1.5 15.4142 1.5 15V3C1.5 2.58579 1.83579 2.25 2.25 2.25C2.66421 2.25 3 2.58579 3 3V15C3 15.4142 2.66421 15.75 2.25 15.75Z" fill="currentColor"/>
+              <path d="M7.125 15.75C6.71079 15.75 6.375 15.4142 6.375 15V9C6.375 8.58579 6.71079 8.25 7.125 8.25C7.53921 8.25 7.875 8.58579 7.875 9V15C7.875 15.4142 7.53921 15.75 7.125 15.75Z" fill="currentColor"/>
+              <path d="M12 15.75C11.5858 15.75 11.25 15.4142 11.25 15V6C11.25 5.58579 11.5858 5.25 12 5.25C12.4142 5.25 12.75 5.58579 12.75 6V15C12.75 15.4142 12.4142 15.75 12 15.75Z" fill="currentColor"/>
+              <path d="M16.875 15.75C16.4608 15.75 16.125 15.4142 16.125 15V11.25C16.125 10.8358 16.4608 10.5 16.875 10.5C17.2892 10.5 17.625 10.8358 17.625 11.25V15C17.625 15.4142 17.2892 15.75 16.875 15.75Z" fill="currentColor"/>
+            </svg>
+          ),
+        }
+      : null,
+    canSeeDailyPpeIssued
+      ? {
+          to: '/nastroyka/daily-ppe-issued',
+          label: 'Ежедневная выдача СИЗ',
+          icon: (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M14 3H7C5.89543 3 5 3.89543 5 5V19C5 20.1046 5.89543 21 7 21H17C18.1046 21 19 20.1046 19 19V8L14 3Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"/>
+              <path d="M14 3V8H19" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"/>
+              <path d="M9 13H15" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+              <path d="M9 17H15" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+            </svg>
+          ),
+        }
+      : null,
+    canSeeBaseImageChangeLogs
+      ? {
+          to: '/nastroyka/base-image-change-logs',
+          label: 'История смены фото',
+          icon: (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M5 5.75C5 5.33579 5.33579 5 5.75 5H18.25C18.6642 5 19 5.33579 19 5.75V18.25C19 18.6642 18.6642 19 18.25 19H5.75C5.33579 19 5 18.6642 5 18.25V5.75Z" stroke="currentColor" strokeWidth="1.8"/>
+              <path d="M8 9H16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+              <path d="M8 12H13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+              <path d="M8 16L10 14L11.5 15.5L15 12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+            </svg>
+          ),
+        }
+      : null,
+  ].filter(Boolean) as Array<{ to: string; label: string; icon: React.ReactNode }>;
   const settingsMenuItems = [
     canEditBaseSettings
       ? {
@@ -234,103 +320,66 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
                   </NavLink>
                 </li>
               )}
-              {canSeeDashboard && (
-                <li>
-                  <NavLink
-                    to="/dashboard/warehouse-info"
-                    className={`group relative flex items-center rounded-sm py-2 font-medium text-bodydark1 duration-300 ease-in-out hover:bg-graydark dark:hover:bg-meta-4 ${sidebarOpen ? 'gap-2.5 px-4 justify-start' : 'justify-center px-2'} ${pathname === '/dashboard/warehouse-info' && 'bg-graydark dark:bg-meta-4'}`}
-                  >
-                    <svg className="fill-current" width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
-                    </svg>
-                    {sidebarOpen && 'Склад СИЗ'}
-                  </NavLink>
-                </li>
-              )}
-              {canSeePPEArrival && (
-                <li>
-                  <NavLink
-                    to="/ppe-arrival"
-                    className={`group relative flex items-center rounded-sm py-2 font-medium text-bodydark1 duration-300 ease-in-out hover:bg-graydark dark:hover:bg-meta-4 ${sidebarOpen ? 'gap-2.5 px-4 justify-start' : 'justify-center px-2'} ${pathname.includes('/ppe-arrival') &&
-                      'bg-graydark dark:bg-meta-4'
-                      }`}
-                  >
-                    <svg className="fill-current" width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <path d="M19 9H15V3H9V9H5L12 16L19 9Z" fill=""/>
-                      <path d="M5 18V20H19V18H5Z" fill=""/>
-                    </svg>
-                    {sidebarOpen && 'Прием СИЗ'}
-                  </NavLink>
-                </li>
-              )}
-              {canSeeStatistics && (
-                <li>
-                  <NavLink
-                    to="/statistics"
-                    className={`group relative flex items-center rounded-sm py-2 font-medium text-bodydark1 duration-300 ease-in-out hover:bg-graydark dark:hover:bg-meta-4 ${sidebarOpen ? 'gap-2.5 px-4 justify-start' : 'justify-center px-2'} ${pathname.includes('/statistics') &&
-                      'bg-graydark dark:bg-meta-4'
-                      }`}
-                  >
-                    <svg
-                      className="fill-current"
-                      width="18"
-                      height="18"
-                      viewBox="0 0 18 18"
-                      fill="none"
-                      xmlns="http://www.w3.org/2000/svg"
-                    >
-                      <path
-                        d="M2.25 15.75C1.83579 15.75 1.5 15.4142 1.5 15V3C1.5 2.58579 1.83579 2.25 2.25 2.25C2.66421 2.25 3 2.58579 3 3V15C3 15.4142 2.66421 15.75 2.25 15.75Z"
-                        fill=""
-                      />
-                      <path
-                        d="M7.125 15.75C6.71079 15.75 6.375 15.4142 6.375 15V9C6.375 8.58579 6.71079 8.25 7.125 8.25C7.53921 8.25 7.875 8.58579 7.875 9V15C7.875 15.4142 7.53921 15.75 7.125 15.75Z"
-                        fill=""
-                      />
-                      <path
-                        d="M12 15.75C11.5858 15.75 11.25 15.4142 11.25 15V6C11.25 5.58579 11.5858 5.25 12 5.25C12.4142 5.25 12.75 5.58579 12.75 6V15C12.75 15.4142 12.4142 15.75 12 15.75Z"
-                        fill=""
-                      />
-                      <path
-                        d="M16.875 15.75C16.4608 15.75 16.125 15.4142 16.125 15V11.25C16.125 10.8358 16.4608 10.5 16.875 10.5C17.2892 10.5 17.625 10.8358 17.625 11.25V15C17.625 15.4142 17.2892 15.75 16.875 15.75Z"
-                        fill=""
-                      />
-                    </svg>
-                    {sidebarOpen && 'Статистика'}
-                  </NavLink>
-                </li>
-              )}
-              {canSeeDailyPpeIssued && (
-                <li>
-                  <NavLink
-                    to="/nastroyka/daily-ppe-issued"
-                    className={`group relative flex items-center rounded-sm py-2 font-medium text-bodydark1 duration-300 ease-in-out hover:bg-graydark dark:hover:bg-meta-4 ${sidebarOpen ? 'gap-2.5 px-4 justify-start' : 'justify-center px-2'} ${pathname.includes('/nastroyka/daily-ppe-issued') && 'bg-graydark dark:bg-meta-4'}`}
-                  >
-                    <svg className="fill-current" width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <path d="M14 3H7C5.89543 3 5 3.89543 5 5V19C5 20.1046 5.89543 21 7 21H17C18.1046 21 19 20.1046 19 19V8L14 3Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"/>
-                      <path d="M14 3V8H19" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"/>
-                      <path d="M9 13H15" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
-                      <path d="M9 17H15" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
-                    </svg>
-                    {sidebarOpen && 'Ежедневная выдача СИЗ'}
-                  </NavLink>
-                </li>
-              )}
-              {canSeeBaseImageChangeLogs && (
-                <li>
-                  <NavLink
-                    to="/nastroyka/base-image-change-logs"
-                    className={`group relative flex items-center rounded-sm py-2 font-medium text-bodydark1 duration-300 ease-in-out hover:bg-graydark dark:hover:bg-meta-4 ${sidebarOpen ? 'gap-2.5 px-4 justify-start' : 'justify-center px-2'} ${pathname.includes('/nastroyka/base-image-change-logs') && 'bg-graydark dark:bg-meta-4'}`}
-                  >
-                    <svg className="fill-current" width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <path d="M5 5.75C5 5.33579 5.33579 5 5.75 5H18.25C18.6642 5 19 5.33579 19 5.75V18.25C19 18.6642 18.6642 19 18.25 19H5.75C5.33579 19 5 18.6642 5 18.25V5.75Z" stroke="currentColor" strokeWidth="1.8"/>
-                      <path d="M8 9H16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
-                      <path d="M8 12H13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
-                      <path d="M8 16L10 14L11.5 15.5L15 12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
-                    </svg>
-                    {sidebarOpen && 'История смены фото'}
-                  </NavLink>
-                </li>
+              {sizMenuItems.length > 0 && (
+                <SidebarLinkGroup activeCondition={isSizRoute}>
+                  {(handleClick, open) => {
+                    return (
+                      <React.Fragment>
+                        <NavLink
+                          to="#"
+                          className={`group relative flex items-center rounded-sm py-2 font-medium text-bodydark1 duration-300 ease-in-out hover:bg-graydark dark:hover:bg-meta-4 ${sidebarOpen ? 'gap-2.5 px-4 justify-start' : 'justify-center px-2'} ${isSizRoute && 'bg-graydark dark:bg-meta-4'}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            sidebarExpanded ? handleClick() : setSidebarExpanded(true);
+                          }}
+                        >
+                          <svg className="fill-current" width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <path d="M12 3L19 6V11C19 15.4183 16.1402 19.3007 12 21C7.85979 19.3007 5 15.4183 5 11V6L12 3Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"/>
+                            <path d="M9.5 12L11.2 13.7L14.8 10.1" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+                          </svg>
+                          {sidebarOpen && 'СИЗ'}
+                          {sidebarOpen && (
+                            <svg
+                              className={`absolute right-4 top-1/2 -translate-y-1/2 fill-current ${open && 'rotate-180'}`}
+                              width="20"
+                              height="20"
+                              viewBox="0 0 20 20"
+                              fill="none"
+                              xmlns="http://www.w3.org/2000/svg"
+                            >
+                              <path
+                                fillRule="evenodd"
+                                clipRule="evenodd"
+                                d="M4.41107 6.9107C4.73651 6.58527 5.26414 6.58527 5.58958 6.9107L10.0003 11.3214L14.4111 6.91071C14.7365 6.58527 15.2641 6.58527 15.5896 6.91071C15.915 7.23614 15.915 7.76378 15.5896 8.08922L10.5896 13.0892C10.2641 13.4147 9.73651 13.4147 9.41107 13.0892L4.41107 8.08922C4.08563 7.76378 4.08563 7.23614 4.41107 6.9107Z"
+                                fill=""
+                              />
+                            </svg>
+                          )}
+                        </NavLink>
+                        <div className={`translate transform overflow-hidden ${(!open || !sidebarOpen) && 'hidden'}`}>
+                          <ul className="mt-4 mb-5.5 flex flex-col gap-2.5 pl-6">
+                            {sizMenuItems.map((item) => (
+                              <li key={item.to}>
+                                <NavLink
+                                  to={item.to}
+                                  className={({ isActive }) =>
+                                    'group relative flex items-center gap-2.5 rounded-md px-4 font-medium text-bodydark2 duration-300 ease-in-out hover:text-white ' +
+                                    (isActive ? '!text-white' : '')
+                                  }
+                                >
+                                  <span className="flex h-[18px] w-[18px] items-center justify-center text-current">
+                                    {item.icon}
+                                  </span>
+                                  <span>{item.label}</span>
+                                </NavLink>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </React.Fragment>
+                    );
+                  }}
+                </SidebarLinkGroup>
               )}
               {canSeeSettings && settingsMenuItems.length > 0 && (
                 <SidebarLinkGroup activeCondition={isSettingsRoute}>

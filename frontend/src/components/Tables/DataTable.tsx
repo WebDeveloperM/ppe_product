@@ -46,6 +46,7 @@ type Props = {
     allEmployeeCount?: number
     onShowAllEmployees?: () => void
     filterKey?: string
+    onBack?: () => void
 };
 
 function addCalendarMonths(date: Date, months: number): Date {
@@ -73,7 +74,7 @@ function getOverdueProducts(rowData: any): string[] {
 
 export default function ComputerTable({
     checkedComputer,
-    setDeleteCompForChecked, isFiltered, loadingFilter = false, allEmployeeCount = 0, onShowAllEmployees, filterKey = ''
+    setDeleteCompForChecked, isFiltered, loadingFilter = false, allEmployeeCount = 0, onShowAllEmployees, filterKey = '', onBack
 }: Props) {
     const [computers, setComputers] = useState<Compyuter[]>([]);
     const [openDeleteModal, setDeleteOpenModal] = useState(false);
@@ -902,6 +903,16 @@ export default function ComputerTable({
                         className="hidden"
                         onChange={handleImportFileChange}
                     />
+
+                    {onBack && (
+                        <button
+                            type="button"
+                            onClick={onBack}
+                            className="inline-flex h-9 items-center rounded-md border border-stroke px-3 text-sm font-medium text-black transition-colors duration-200 hover:bg-meta-2 dark:border-strokedark dark:text-white dark:hover:bg-meta-4"
+                        >
+                            Назад
+                        </button>
+                    )}
 
                     {canExportExcel && (
                         <button

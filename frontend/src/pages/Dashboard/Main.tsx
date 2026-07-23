@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import CardDataStats from '../../components/CardDataStats';
 import { BASE_URL } from '../../utils/urls';
-import { Compyuter, InfoComputerData } from '../../types/compyuters';
+import { InfoComputerData } from '../../types/compyuters';
 import axioss from '../../api/axios';
 import { isAuthenticated } from '../../utils/auth';
 import { Navigate, useNavigate } from 'react-router-dom';
-import ComputerTable from '../../components/Tables/DataTable';
 import Skeleton from '../../components/Skeleton/Skeleton';
-import { getStoredFeatureAccess, normalizeRole } from '../../utils/pageAccess';
+import { getStoredFeatureAccess, getStoredPageAccess, normalizeRole } from '../../utils/pageAccess';
+import PPEStatisticsCharts from '../../components/Charts/PPEStatisticsCharts';
+import { StatisticsRow, groupStatisticsRows } from '../../utils/ppeStatistics';
 
 const PPEHelmetGogglesIcon: React.FC<{ className?: string }> = ({ className }) => (
     <svg
@@ -50,18 +51,14 @@ const ExamIcon: React.FC<{ className?: string }> = ({ className }) => (
 
 const Main: React.FC = () => {
     const navigate = useNavigate();
-    const [computerData, setComputerData] = useState<Compyuter[]>([])
-    const [selectKey, setSelectKey] = useState<string | null>("")
-    const [selectedProductId, setSelectedProductId] = useState<number | null>(null)
-    const [dueMonths, setDueMonths] = useState<number>(1)
-    const [isMobileOrTablet, setIsMobileOrTablet] = useState(() =>
-        typeof window !== 'undefined' ? window.innerWidth < 640 : false,
-    );
+    const [dueMonths, setDueMonths] = useState<number>(1);
 
     const role = normalizeRole(localStorage.getItem('role'));
     const featureAccess = getStoredFeatureAccess(role);
+    const pageAccess = getStoredPageAccess(role);
     const canViewDueCards = featureAccess.dashboard_due_cards;
     const canViewExamCards = featureAccess.dashboard_exam_cards;
+    const canViewStatistics = pageAccess.statistics;
 
     const formatMonthWord = (count: number) => {
         const mod10 = count % 10;
@@ -71,44 +68,21 @@ const Main: React.FC = () => {
         return 'месяцев';
     };
 
-    const handleSelectKey = (key: string | null) => {
-        setSelectKey(key);
-        if (!key || key === 'Все сотрудники' || key === 'overdue' || key === 'exam_due' || key === 'exam_overdue') {
-            setSelectedProductId(null);
-            if (!key) {
-                setIsCardFilterLoading(false);
-                setLoadingFilter(false);
-            }
-            return;
-        }
-
-        if (String(key).startsWith('ppe:')) {
-            const parsed = Number(String(key).split(':')[1]);
-            setSelectedProductId(Number.isFinite(parsed) ? parsed : null);
-        }
-
-        if (!key) {
-            setIsCardFilterLoading(false);
-            setLoadingFilter(false);
-        }
+    const goToPpeIssuance = (key: string | null) => {
+        const params = new URLSearchParams();
+        if (key) params.set('filter', key);
+        params.set('dueMonths', String(dueMonths));
+        navigate(`/ppe-issuance?${params.toString()}`);
     };
-    const [deleteCompForChecked, setDeleteCompForChecked] = useState<boolean>(false)
+
     const [infoCompData, setInfoCompData] = useState<InfoComputerData | null>()
+    const [isRefetching, setIsRefetching] = useState(false);
     const token = localStorage.getItem('token')
-    const [loadingFilter, setLoadingFilter] = useState(false);
-    const [isCardFilterLoading, setIsCardFilterLoading] = useState(false);
-
-
-    useEffect(() => {
-        if (typeof window === 'undefined') return;
-        const onResize = () => setIsMobileOrTablet(window.innerWidth < 640);
-        window.addEventListener('resize', onResize);
-        return () => window.removeEventListener('resize', onResize);
-    }, []);
 
     useEffect(() => {
         if (!token) return
 
+        setIsRefetching(true);
         axioss
             .get(`${BASE_URL}/info-employee/`, {
                 params: {
@@ -119,38 +93,9 @@ const Main: React.FC = () => {
             .then((response) => {
                 setInfoCompData(response.data);
             })
-            .catch((err) => console.log(err));
+            .catch((err) => console.log(err))
+            .finally(() => setIsRefetching(false));
     }, [token, dueMonths]);
-
-
-    useEffect(() => {
-        if (!selectKey) return;
-
-        setIsCardFilterLoading(true);
-        setLoadingFilter(true);
-
-        const delay = new Promise<void>(resolve => setTimeout(resolve, 200));
-
-        const payload: Record<string, string | number> = { key: selectKey };
-        if (selectKey && selectKey !== 'Все сотрудники') {
-            payload.due_days = dueMonths * 30;
-            if (selectedProductId) {
-                payload.ppe_product_id = selectedProductId;
-            }
-        }
-
-        const fetchData = axioss.post(`${BASE_URL}/filter-data/`, payload);
-
-        Promise.all([fetchData, delay])
-            .then(([response]) => {
-                setComputerData([...response.data]);
-            })
-            .catch(err => console.error(err))
-            .finally(() => {
-                setLoadingFilter(false);
-                setIsCardFilterLoading(false);
-            });
-    }, [selectKey, selectedProductId, deleteCompForChecked, dueMonths]);
 
 
     if (!isAuthenticated()) {
@@ -181,11 +126,11 @@ const Main: React.FC = () => {
                                 <span className="text-sm text-slate-600 dark:text-slate-300">Период:</span>
                                 <select
                                     value={dueMonths}
+                                    disabled={isRefetching}
                                     onChange={(event) => {
                                         setDueMonths(Number(event.target.value));
-                                        handleSelectKey(null);
                                     }}
-                                    className="rounded border border-stroke bg-white px-3 py-1.5 text-sm dark:border-strokedark dark:bg-boxdark"
+                                    className="rounded border border-stroke bg-white px-3 py-1.5 text-sm disabled:opacity-60 dark:border-strokedark dark:bg-boxdark"
                                 >
                                     <option value={1}>1 месяц</option>
                                     <option value={2}>2 месяца</option>
@@ -193,6 +138,9 @@ const Main: React.FC = () => {
                                     <option value={6}>6 месяцев</option>
                                     <option value={12}>12 месяцев</option>
                                 </select>
+                                {isRefetching && (
+                                    <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                                )}
                                 {canViewDueCards && (
                                     <button
                                         type="button"
@@ -221,9 +169,7 @@ const Main: React.FC = () => {
                                             title={product.name}
                                             total={`${count}`}
                                             clickKey={cardKey}
-                                            setSelectKey={handleSelectKey}
-                                            isLoading={isCardFilterLoading && selectKey === cardKey}
-                                            isActive={selectKey === cardKey}
+                                            setSelectKey={goToPpeIssuance}
                                         >
                                             <PPEHelmetGogglesIcon className="h-7 w-7 text-primary dark:text-white" />
                                         </CardDataStats>
@@ -236,9 +182,7 @@ const Main: React.FC = () => {
                                     title="Срок истек"
                                     total={`${infoCompData?.overdue_count ?? 0}`}
                                     clickKey="overdue"
-                                    setSelectKey={handleSelectKey}
-                                    isLoading={isCardFilterLoading && selectKey === 'overdue'}
-                                    isActive={selectKey === 'overdue'}
+                                    setSelectKey={goToPpeIssuance}
                                     titleClassName="text-red-500 dark:text-red-400"
                                 >
                                     <OverdueWarningIcon className="h-7 w-7 text-red-500 dark:text-red-400" />
@@ -253,9 +197,7 @@ const Main: React.FC = () => {
                                     title="Экзамен"
                                     total={`${infoCompData?.exam_due_count ?? 0}`}
                                     clickKey="exam_due"
-                                    setSelectKey={handleSelectKey}
-                                    isLoading={isCardFilterLoading && selectKey === 'exam_due'}
-                                    isActive={selectKey === 'exam_due'}
+                                    setSelectKey={goToPpeIssuance}
                                 >
                                     <ExamIcon className="h-7 w-7 text-primary dark:text-white" />
                                 </CardDataStats>
@@ -265,24 +207,13 @@ const Main: React.FC = () => {
                                     title="Экзамен просрочен"
                                     total={`${infoCompData?.exam_overdue_count ?? 0}`}
                                     clickKey="exam_overdue"
-                                    setSelectKey={handleSelectKey}
-                                    isLoading={isCardFilterLoading && selectKey === 'exam_overdue'}
-                                    isActive={selectKey === 'exam_overdue'}
+                                    setSelectKey={goToPpeIssuance}
                                     titleClassName="text-red-500 dark:text-red-400"
                                 >
                                     <OverdueWarningIcon className="h-7 w-7 text-red-500 dark:text-red-400" />
                                 </CardDataStats>
                             </>
                         )}
-                    </div>
-
-                    <div className='mt-6'>
-                        {}
-                        <ComputerTable checkedComputer={computerData} setDeleteCompForChecked={setDeleteCompForChecked}
-                            isFiltered={!!selectKey} loadingFilter={loadingFilter || isCardFilterLoading}
-                            allEmployeeCount={infoCompData?.all_employee_count ?? 0}
-                            onShowAllEmployees={() => handleSelectKey(null)}
-                            filterKey={selectKey || ''} />
                     </div>
                 </> :
 

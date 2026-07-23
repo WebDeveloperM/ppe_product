@@ -17,6 +17,7 @@ import Buttons from './pages/UiElements/Buttons';
 import DefaultLayout from './layout/DefaultLayout';
 import Main from './pages/Dashboard/Main';
 import DueSoonPage from './pages/Dashboard/DueSoonPage';
+import PPEIssuancePage from './pages/PPEIssuance';
 import AddCompyuter from './pages/AddCompyuter/AddCompyuter';
 import 'antd/dist/reset.css';
 import { ToastContainer } from 'react-toastify';
@@ -258,6 +259,19 @@ function App() {
               <>
                 <PageTitle title="Кому скоро нужен СИЗ" />
                 <DueSoonPage />
+              </>
+            ) : (
+              <Navigate to={isAuthenticated() ? getDeniedRoute() : '/auth/signin'} replace />
+            )
+          }
+        />
+        <Route
+          path="/ppe-issuance"
+          element={
+            isAuthenticated() && canAccessDashboard ? (
+              <>
+                <PageTitle title="Выдача СИЗ" />
+                <PPEIssuancePage />
               </>
             ) : (
               <Navigate to={isAuthenticated() ? getDeniedRoute() : '/auth/signin'} replace />

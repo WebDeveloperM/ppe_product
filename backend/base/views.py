@@ -3184,6 +3184,11 @@ class AllEmployeeApiView(APIView):
 
 
 def _compute_info_employee_counts(due_days: int):
+    cache_key = f'info_employee_counts:{int(due_days)}'
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+
     now_dt = timezone.now()
     deadline = now_dt + dt.timedelta(days=due_days)
 
@@ -3277,7 +3282,9 @@ def _compute_info_employee_counts(due_days: int):
                 overdue_count += 1
                 break
 
-    return products, product_due_counts, overdue_count
+    result = (products, product_due_counts, overdue_count)
+    cache.set(cache_key, result, timeout=120)
+    return result
 
 
 def _latest_exam_records_by_employee():
@@ -3294,6 +3301,11 @@ def _latest_exam_records_by_employee():
 
 
 def _compute_exam_due_overdue_counts(due_days: int):
+    cache_key = f'exam_due_overdue_counts:{int(due_days)}'
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+
     today = timezone.now().date()
     threshold = today + dt.timedelta(days=due_days)
 
@@ -3305,7 +3317,9 @@ def _compute_exam_due_overdue_counts(due_days: int):
         elif record.next_exam_date < threshold:
             due_count += 1
 
-    return due_count, overdue_count
+    result = (due_count, overdue_count)
+    cache.set(cache_key, result, timeout=120)
+    return result
 
 
 def build_exam_employee_rows(due_days: int, overdue: bool):
@@ -3357,14 +3371,17 @@ class InfoEmployeeApiView(APIView):
 
     @staticmethod
     def get(request, *args, **kwargs):
-        try:
-            employees_payload = list_employees_bootstrapped(no_pagination=False, page=1, page_size=1)
-            if isinstance(employees_payload, dict):
-                all_employees_count = int(employees_payload.get('count', 0) or 0)
-            else:
-                all_employees_count = len(extract_employee_results(employees_payload))
-        except EmployeeServiceClientError:
-            all_employees_count = Employee.objects.filter(is_deleted=False).count()
+        all_employees_count = cache.get('info_employee_all_employees_count')
+        if all_employees_count is None:
+            try:
+                employees_payload = list_employees_bootstrapped(no_pagination=False, page=1, page_size=1)
+                if isinstance(employees_payload, dict):
+                    all_employees_count = int(employees_payload.get('count', 0) or 0)
+                else:
+                    all_employees_count = len(extract_employee_results(employees_payload))
+            except EmployeeServiceClientError:
+                all_employees_count = Employee.objects.filter(is_deleted=False).count()
+            cache.set('info_employee_all_employees_count', all_employees_count, timeout=120)
 
         raw_due_days = request.query_params.get('due_days', '30')
         try:
