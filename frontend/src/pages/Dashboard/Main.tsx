@@ -8,7 +8,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import Skeleton from '../../components/Skeleton/Skeleton';
 import { getStoredFeatureAccess, getStoredPageAccess, normalizeRole } from '../../utils/pageAccess';
 import PPEStatisticsCharts from '../../components/Charts/PPEStatisticsCharts';
-import { StatisticsRow, groupStatisticsRows } from '../../utils/ppeStatistics';
+import { StatisticsRow, PPEStatGroup, groupStatisticsRows } from '../../utils/ppeStatistics';
 
 const PPEHelmetGogglesIcon: React.FC<{ className?: string }> = ({ className }) => (
     <svg
@@ -77,6 +77,7 @@ const Main: React.FC = () => {
 
     const [infoCompData, setInfoCompData] = useState<InfoComputerData | null>()
     const [isRefetching, setIsRefetching] = useState(false);
+    const [groupedProducts, setGroupedProducts] = useState<PPEStatGroup[]>([]);
     const token = localStorage.getItem('token')
 
     useEffect(() => {
@@ -96,6 +97,18 @@ const Main: React.FC = () => {
             .catch((err) => console.log(err))
             .finally(() => setIsRefetching(false));
     }, [token, dueMonths]);
+
+    useEffect(() => {
+        if (!token || !canViewStatistics) return;
+
+        axioss
+            .get(`${BASE_URL}/statistics/ppe/`)
+            .then((response) => {
+                const rows: StatisticsRow[] = response.data?.rows ?? [];
+                setGroupedProducts(groupStatisticsRows(rows));
+            })
+            .catch((err) => console.log(err));
+    }, [token, canViewStatistics]);
 
 
     if (!isAuthenticated()) {
@@ -215,6 +228,12 @@ const Main: React.FC = () => {
                             </>
                         )}
                     </div>
+
+                    {canViewStatistics && (
+                        <div className="mt-6">
+                            <PPEStatisticsCharts groupedProducts={groupedProducts} />
+                        </div>
+                    )}
                 </> :
 
                 <div className='grid grid-cols-12'>
