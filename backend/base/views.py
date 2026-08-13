@@ -4402,6 +4402,7 @@ class EmployeeExamRecordListCreateApiView(APIView):
         return Response({
             'results': serializer.data,
             'exam_interval_months': int(exam_rule.interval_months) if exam_rule else None,
+            'tabel_number': employee_payload.get('tabel_number') if employee_payload else None,
         })
 
     def post(self, request, slug, *args, **kwargs):
@@ -4642,7 +4643,7 @@ class ItemHistoryCreateApiView(APIView):
                 issued_by=request.user,
                 addedUser=request.user,
                 updatedUser=request.user,
-                affects_stock=False,
+                affects_stock=True,
                 ppe_sizes=group_sizes,
             )
             item.set_employee_snapshot(source_employee)

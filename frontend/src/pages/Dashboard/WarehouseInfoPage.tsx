@@ -30,11 +30,25 @@ const optimalCols = (n: number) => {
   return 6;
 };
 
-const compactCols = (n: number) => {
-  if (n <= 0) return 1;
-  if (n <= 4) return n;
-  if (n <= 8) return 4;
-  return 6;
+const getGroupBaseName = (group: StockRow[]) => {
+  const hasSizes = group.some(r => /\(Размер\s*[^)]+\)/.test(r.product_name));
+  return hasSizes
+    ? group[0].product_name.replace(/\s*\(Размер\s*[^)]+\)/, '').trim()
+    : group[0].product_name;
+};
+
+const moveGroupAfter = (groups: StockRow[][], moveName: string, afterName: string) => {
+  const moveIdx = groups.findIndex(g => getGroupBaseName(g) === moveName);
+  if (moveIdx === -1) return groups;
+  const result = [...groups];
+  const [moved] = result.splice(moveIdx, 1);
+  const afterIdx = result.findIndex(g => getGroupBaseName(g) === afterName);
+  if (afterIdx === -1) {
+    result.splice(moveIdx, 0, moved);
+    return result;
+  }
+  result.splice(afterIdx + 1, 0, moved);
+  return result;
 };
 
 type WarehouseStatusResponse = { is_open: boolean };
@@ -91,14 +105,22 @@ export default function WarehouseInfoPage() {
     rows.reduce<Record<number, StockRow[]>>((a, r) => { (a[r.product_id] ??= []).push(r); return a; }, {})
   );
 
-  const availableGroups = allGroups.filter(g => getStatus(g.reduce((s,r)=>s+r.remaining,0)) === 'ok');
+  const availableGroups = moveGroupAfter(
+    moveGroupAfter(
+      allGroups.filter(g => getStatus(g.reduce((s,r)=>s+r.remaining,0)) === 'ok'),
+      'Мужской костюм с брюками (ИТР)',
+      'Мужской костюм с брюками (рабочий)',
+    ),
+    'Женский костюм с брюками (ИТР)',
+    'Мужской костюм с брюками (ИТР)',
+  );
   const emptyGroups     = allGroups.filter(g => getStatus(g.reduce((s,r)=>s+r.remaining,0)) === 'empty');
 
   const cols = optimalCols(availableGroups.length);
-  const colsEmpty = compactCols(emptyGroups.length);
+  const leftoverCols = availableGroups.length > 0 ? (cols - (availableGroups.length % cols)) % cols : 0;
 
-  const countOk    = availableGroups.length;
-  const countEmpty = emptyGroups.length;
+  // const countOk    = availableGroups.length;
+  // const countEmpty = emptyGroups.length;
 
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: '#0f172a', display: 'flex', flexDirection: 'column', fontFamily: 'system-ui,sans-serif' }}>
@@ -138,8 +160,7 @@ export default function WarehouseInfoPage() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          {}
-          {[
+          {/* {[
             { count: countOk,    label: 'в наличии', color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
             { count: countEmpty, label: 'нет на складе', color: '#ef4444', bg: 'rgba(239,68,68,0.15)' },
           ].map(({ count, label, color, bg }) => (
@@ -147,7 +168,7 @@ export default function WarehouseInfoPage() {
               <span style={{ color, fontWeight: 800, fontSize: 17 }}>{count}</span>
               <span style={{ color, fontSize: 13, opacity: 0.85 }}>{label}</span>
             </div>
-          ))}
+          ))} */}
 
           {}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(16,185,129,0.1)', border: '1px solid #10b981', borderRadius: 20, padding: '2px 10px' }}>
@@ -282,52 +303,37 @@ export default function WarehouseInfoPage() {
               </div>
             );
           })}
-        </div>
 
-        {}
-        {emptyGroups.length > 0 && (
-          <div style={{
-            flexShrink: 0,
-            display: 'grid',
-            gridTemplateColumns: `repeat(${colsEmpty}, 1fr)`,
-            gridAutoRows: 40,
-            gap: 6,
-            padding: '4px 8px 8px',
-            overflow: 'hidden',
-          }}>
-            {emptyGroups.map((sizeRows) => {
-              const baseName = sizeRows.length > 1
-                ? sizeRows[0].product_name.replace(/\s*\(Размер\s*[^)]+\)/, '').trim()
-                : sizeRows[0].product_name;
-              return (
-                <div key={sizeRows[0].product_id} style={{
-                  background: CFG.empty.bg,
-                  border: `1.5px solid ${CFG.empty.border}`,
-                  borderRadius: 8,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '0 10px',
-                  gap: 8,
-                  minWidth: 0,
-                }}>
-                  <span style={{
-                    fontWeight: 600, fontSize: 17, color: '#374151',
-                    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0,
-                  }} title={baseName}>
-                    {baseName}
-                  </span>
-                  <span style={{
-                    background: CFG.empty.badge, color: 'white', borderRadius: 20,
-                    padding: '1px 8px', fontSize: 15, fontWeight: 700, flexShrink: 0,
-                  }}>
-                    Нет
+          {leftoverCols > 0 && emptyGroups.length > 0 && (
+            <div style={{
+              gridColumn: `span ${leftoverCols}`,
+              background: CFG.empty.bg,
+              border: `2px solid ${CFG.empty.border}`,
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              position: 'relative',
+              minHeight: 0,
+            }}>
+              <div style={{ height: 4, background: CFG.empty.top, flexShrink: 0 }}/>
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: '8px 12px 10px', minHeight: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0, marginBottom: 6 }}>
+                  <span style={{ background: CFG.empty.badge, color: 'white', borderRadius: 20, padding: '2px 10px', fontSize: 18, fontWeight: 700 }}>
+                    Нет на складе
                   </span>
                 </div>
-              );
-            })}
-          </div>
-        )}
+                <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  {emptyGroups.map((g) => (
+                    <div key={g[0].product_id} style={{ fontSize: 20, fontWeight: 700, color: CFG.empty.txt }}>
+                      • {getGroupBaseName(g)}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
         </>
       )}
 
