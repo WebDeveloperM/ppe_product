@@ -24,6 +24,8 @@ urlpatterns = [
     path("item-view/<slug:slug>/history/", ItemHistoryCreateApiView.as_view()),
     path("item-view/<slug:slug>/exam-records/", EmployeeExamRecordListCreateApiView.as_view()),
     path("item-view/<slug:slug>/exam-records/<int:pk>/", EmployeeExamRecordDetailApiView.as_view()),
+    path("item-view/<slug:slug>/ppe-norms/", ItemPPENormsListApiView.as_view()),
+    path("item-view/<slug:slug>/ppe-norms/<int:product_id>/", ItemPPENormDetailApiView.as_view()),
     path("add-item/<slug:slug>", ItemAddApiView.as_view()),
     path("item-stock-check/", ItemStockCheckApiView.as_view()),
     path("item-available-sizes/<int:product_id>/", ItemAvailableSizesApiView.as_view()),

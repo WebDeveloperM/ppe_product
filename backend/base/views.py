@@ -353,6 +353,32 @@ def coerce_request_boolean(value, default=True):
     raise ValueError('Булево значение указано некорректно.')
 
 
+def build_ppe_norm_row(product, employee_payload):
+    rule = get_effective_position_ppe_rule(product, employee_payload)
+    if rule is not None:
+        return {
+            'id': product.id,
+            'name': product.name,
+            'type_product': product.type_product,
+            'target_gender': product.target_gender,
+            'default_renewal_months': int(product.renewal_months or 0),
+            'is_allowed': bool(rule.is_allowed),
+            'renewal_months': int(rule.renewal_months or 0),
+            'has_custom_rule': True,
+        }
+
+    return {
+        'id': product.id,
+        'name': product.name,
+        'type_product': product.type_product,
+        'target_gender': product.target_gender,
+        'default_renewal_months': int(product.renewal_months or 0),
+        'is_allowed': not position_has_configured_ppe_rules(employee_payload),
+        'renewal_months': int(product.renewal_months or 0),
+        'has_custom_rule': False,
+    }
+
+
 def get_available_employee_positions():
     payload = list_employees_bootstrapped(source_system=None, no_pagination=True)
     employees = [build_employee_snapshot(item) for item in extract_employee_results(payload)]
@@ -4383,6 +4409,89 @@ class ItemDetailApiView(APIView):
             ],
             "ppe_products": ppe_products_payload,
         })
+
+
+class ItemPPENormsListApiView(APIView):
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, slug, *args, **kwargs):
+        employee_payload = fetch_employee_by_slug_or_404(slug)
+        if not employee_payload:
+            return Response({"error": "Slug bo'yicha ma'lumot topilmadi"}, status=status.HTTP_404_NOT_FOUND)
+
+        products = filter_ppe_products_for_employee_gender(
+            PPEProduct.objects.filter(is_active=True).order_by(Lower('name')),
+            employee_payload,
+        )
+        rows = [build_ppe_norm_row(product, employee_payload) for product in products]
+
+        return Response({
+            'employee': {
+                'position': employee_payload.get('position') or '',
+                'department': employee_payload.get('department'),
+                'section': employee_payload.get('section'),
+            },
+            'can_edit': ensure_can_modify(request) is None,
+            'results': rows,
+        })
+
+
+class ItemPPENormDetailApiView(APIView):
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def put(self, request, slug, product_id, *args, **kwargs):
+        permission_error = ensure_can_modify(request)
+        if permission_error:
+            return permission_error
+
+        employee_payload = fetch_employee_by_slug_or_404(slug)
+        if not employee_payload:
+            return Response({"error": "Slug bo'yicha ma'lumot topilmadi"}, status=status.HTTP_404_NOT_FOUND)
+
+        product = get_object_or_404(PPEProduct, pk=product_id, is_active=True)
+
+        try:
+            is_allowed = coerce_request_boolean(request.data.get('is_allowed'), default=True)
+        except ValueError:
+            return Response({'error': 'Флаг разрешения указан некорректно.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            renewal_months = int(request.data.get('renewal_months', 0) or 0)
+        except (TypeError, ValueError):
+            return Response({'error': 'Срок выдачи должен быть числом.'}, status=status.HTTP_400_BAD_REQUEST)
+        if renewal_months < 0:
+            return Response({'error': 'Срок выдачи не может быть отрицательным.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        position_name = ' '.join(str(employee_payload.get('position') or '').strip().split())
+        if not position_name:
+            return Response({'error': 'У сотрудника не указана должность.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        department = employee_payload.get('department') or {}
+
+        # Update whichever rule currently governs this product for the employee's
+        # position (global / department-level / department+section-level), so this
+        # tab always edits the exact same row shown on Настройки → Нормы выдачи по
+        # должностям instead of shadowing it with a more specific duplicate.
+        existing_rule = get_effective_position_ppe_rule(product, employee_payload)
+        if existing_rule is not None:
+            existing_rule.is_allowed = is_allowed
+            existing_rule.renewal_months = renewal_months
+            existing_rule.save(update_fields=['is_allowed', 'renewal_months', 'updatedAt'])
+        else:
+            PositionPPERenewalRule.objects.create(
+                department_service_id=get_employee_department_service_id(employee_payload),
+                section_service_id=None,
+                department_name=department.get('name') or '',
+                section_name='',
+                position_name=position_name,
+                ppeproduct=product,
+                is_allowed=is_allowed,
+                renewal_months=renewal_months,
+            )
+
+        return Response(build_ppe_norm_row(product, employee_payload))
 
 
 EXAM_RECORD_EDIT_ROLES = [UserRole.ADMIN, UserRole.TB_MANAGER, UserRole.WAREHOUSE_MANAGER]
