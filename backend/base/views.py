@@ -330,12 +330,14 @@ def lookup_effective_renewal_months(product, employee_payload, dept_lookup, glob
 
 
 def is_product_allowed_for_employee(product, employee_payload):
+    # Whitelist model: a product is allowed for the employee's position only when
+    # an explicit PositionPPERenewalRule with is_allowed=True governs it. Any
+    # product without such a rule (e.g. a newly created СИЗ) is denied by default
+    # until an admin / warehouse worker grants it on "Нормы выдачи по должностям".
     rule = get_effective_position_ppe_rule(product, employee_payload)
-    if rule is not None:
-        return bool(rule.is_allowed)
-    if position_has_configured_ppe_rules(employee_payload):
+    if rule is None:
         return False
-    return True
+    return bool(rule.is_allowed)
 
 
 def coerce_request_boolean(value, default=True):
@@ -373,7 +375,8 @@ def build_ppe_norm_row(product, employee_payload):
         'type_product': product.type_product,
         'target_gender': product.target_gender,
         'default_renewal_months': int(product.renewal_months or 0),
-        'is_allowed': not position_has_configured_ppe_rules(employee_payload),
+        # Whitelist model: no explicit rule => not allowed for this position.
+        'is_allowed': False,
         'renewal_months': int(product.renewal_months or 0),
         'has_custom_rule': False,
     }
@@ -769,6 +772,34 @@ def get_employee_items_queryset(employee_payload):
     return Item.objects.none()
 
 
+def get_latest_item_per_product(employee_payload):
+    """Map ``product_id -> latest Item`` (with ppe_quantities/issued_at) for the employee."""
+    pairs = (
+        get_employee_items_queryset(employee_payload)
+        .filter(ppeproduct__is_active=True)
+        .values_list('ppeproduct', 'id')
+        .order_by('ppeproduct', '-issued_at', '-id')
+    )
+    latest_item_id_by_product = {}
+    for product_id, item_id in pairs:
+        if product_id and product_id not in latest_item_id_by_product:
+            latest_item_id_by_product[product_id] = item_id
+
+    if not latest_item_id_by_product:
+        return {}
+
+    items_by_id = {
+        item.id: item
+        for item in Item.objects.filter(id__in=set(latest_item_id_by_product.values()))
+        .only('id', 'issued_at', 'ppe_quantities')
+    }
+    return {
+        product_id: items_by_id[item_id]
+        for product_id, item_id in latest_item_id_by_product.items()
+        if item_id in items_by_id
+    }
+
+
 def format_local_date_value(value):
     if not value:
         return None
@@ -793,6 +824,26 @@ def get_default_size_for_product(product_obj, employee_payload):
     return None
 
 
+def format_ppe_product_label(product_obj, size_value=None, quantity=1):
+    """Human label for an issued product, e.g. "2x Футболка (ШТ, размер 52)"."""
+    try:
+        quantity = int(quantity)
+    except (TypeError, ValueError):
+        quantity = 1
+    prefix = f"{quantity}x " if quantity > 1 else ""
+
+    details = []
+    type_display = product_obj.get_type_product_display() if getattr(product_obj, 'type_product', None) else None
+    if type_display:
+        details.append(str(type_display))
+    size_text = str(size_value or '').strip()
+    if size_text:
+        details.append(f"размер {size_text}")
+
+    suffix = f" ({', '.join(details)})" if details else ""
+    return f"{prefix}{product_obj.name}{suffix}"
+
+
 def get_size_label_for_product(product_obj):
     name_lower = (product_obj.name or '').lower()
     if any(kw in name_lower for kw in ['обувь', 'ботинки', 'сапоги', 'туфли', 'кроссовки', 'oyoq', 'poyabzal']):
@@ -809,34 +860,32 @@ def build_employee_ppe_products_payload(employee_payload):
         PPEProduct.objects.filter(is_active=True).order_by('name'),
         employee_payload,
     )
-    latest_rows = (
-        get_employee_items_queryset(employee_payload)
-        .filter(ppeproduct__is_active=True)
-        .values('ppeproduct')
-        .annotate(latest_issued_at=Max('issued_at'))
-    )
-    latest_issue_dates_by_product = {
-        row['ppeproduct']: row['latest_issued_at']
-        for row in latest_rows
-        if row.get('ppeproduct')
-    }
+    latest_item_by_product = get_latest_item_per_product(employee_payload)
 
     now_dt = timezone.now()
     ppe_products_payload = []
     for product in ppe_products:
         rule = get_effective_position_ppe_rule(product, employee_payload)
-        if rule is not None and not rule.is_allowed:
+        # Whitelist model: a product is available to the employee only when an
+        # explicit position rule with is_allowed=True exists. No rule => not allowed.
+        if rule is None or not rule.is_allowed:
             continue
 
-        renewal_months = int(rule.renewal_months or 0) if rule is not None else int(product.renewal_months or 0)
-        last_issue_dt = latest_issue_dates_by_product.get(product.id)
+        renewal_months = int(rule.renewal_months or 0)
+        last_item = latest_item_by_product.get(product.id)
+        last_issue_dt = last_item.issued_at if last_item else None
+        last_issue_quantity = (
+            last_item.quantity_for(product.id, product.max_issue_quantity) if last_item else 1
+        )
+        # If the employee took N units last time, the next entitlement is N periods away.
+        effective_months = renewal_months * last_issue_quantity
         next_due_dt = (
-            add_calendar_months(last_issue_dt, renewal_months - 1)
-            if renewal_months > 0 and last_issue_dt
+            add_calendar_months(last_issue_dt, effective_months - 1)
+            if effective_months > 0 and last_issue_dt
             else None
         )
 
-        if renewal_months <= 0 or not last_issue_dt:
+        if effective_months <= 0 or not last_issue_dt:
             can_issue = True
             months_left = 0
             remaining_text = None
@@ -846,7 +895,7 @@ def build_employee_ppe_products_payload(employee_payload):
             can_issue = now_dt >= next_due_dt
 
         not_due_message = None
-        if renewal_months > 0 and last_issue_dt and not can_issue:
+        if effective_months > 0 and last_issue_dt and not can_issue:
             not_due_message = f"Для получения этого продукта осталось {remaining_text}"
 
         default_size = get_default_size_for_product(product, employee_payload)
@@ -870,6 +919,9 @@ def build_employee_ppe_products_payload(employee_payload):
             'type_product': product.type_product,
             'type_product_display': product.get_type_product_display() if product.type_product else None,
             'renewal_months': renewal_months,
+            'effective_renewal_months': effective_months,
+            'max_issue_quantity': int(product.max_issue_quantity or 1),
+            'last_issue_quantity': last_issue_quantity,
             'can_issue': can_issue,
             'months_left': months_left,
             'remaining_text': remaining_text,
@@ -909,6 +961,16 @@ def ensure_can_modify(request):
         return None
     return Response(
         {"error": "У вас есть только права на просмотр."},
+        status=status.HTTP_403_FORBIDDEN,
+    )
+
+
+def ensure_can_manage_ppe_norms(request):
+    role = get_effective_user_role(request.user)
+    if role in [UserRole.ADMIN, UserRole.WAREHOUSE_STAFF]:
+        return None
+    return Response(
+        {"error": "Управлять нормами выдачи СИЗ могут только администратор и складской рабочий."},
         status=status.HTTP_403_FORBIDDEN,
     )
 
@@ -1071,6 +1133,8 @@ class SettingsPPEDepartmentRuleListCreateApiView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        # Viewing the norms list stays available to all data-editing roles;
+        # creating/updating/deleting norms is restricted to admin + warehouse staff.
         permission_error = ensure_can_modify(request)
         if permission_error:
             return permission_error
@@ -1094,7 +1158,7 @@ class SettingsPPEDepartmentRuleListCreateApiView(APIView):
         return Response(payload)
 
     def post(self, request):
-        permission_error = ensure_can_modify(request)
+        permission_error = ensure_can_manage_ppe_norms(request)
         if permission_error:
             return permission_error
 
@@ -1373,7 +1437,7 @@ class SettingsPPEDepartmentRuleDetailApiView(APIView):
     permission_classes = [IsAuthenticated]
 
     def put(self, request, pk):
-        permission_error = ensure_can_modify(request)
+        permission_error = ensure_can_manage_ppe_norms(request)
         if permission_error:
             return permission_error
 
@@ -1413,7 +1477,7 @@ class SettingsPPEDepartmentRuleDetailApiView(APIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     def delete(self, request, pk):
-        permission_error = ensure_admin_only(request)
+        permission_error = ensure_can_manage_ppe_norms(request)
         if permission_error:
             return permission_error
 
@@ -1923,7 +1987,7 @@ def get_product_available_sizes(product_id: int) -> list:
         size_map = issued_item.ppe_sizes if isinstance(issued_item.ppe_sizes, dict) else {}
         issued_size = normalize_size_value(size_map.get(product_key, ''))
         if issued_size:
-            issued_by_size[issued_size] = issued_by_size.get(issued_size, 0) + 1
+            issued_by_size[issued_size] = issued_by_size.get(issued_size, 0) + get_ppe_issue_quantity(issued_item.ppe_quantities, product_id)
     
     result = []
     for norm_size, arrived_qty in arrived_by_size.items():
@@ -1983,7 +2047,7 @@ def get_product_size_remaining_quantity(product_id: int, size_value: str) -> int
         size_map = issued_item.ppe_sizes if isinstance(issued_item.ppe_sizes, dict) else {}
         issued_size = normalize_size_value(size_map.get(product_key, ''))
         if issued_size == normalized_size:
-            issued_quantity += 1
+            issued_quantity += get_ppe_issue_quantity(issued_item.ppe_quantities, product_id)
 
     return max(arrived_quantity - issued_quantity, 0)
 
@@ -2003,16 +2067,13 @@ def get_product_total_remaining_quantity(product_id: int) -> int:
 
         arrived_quantity += int(arrival.quantity or 0)
 
-    issued_quantity = (
+    issued_quantity = 0
+    for issued_item in (
         Item.objects
-        .filter(
-            ppeproduct__id=product_id,
-            is_deleted=False,
-            affects_stock=True,
-        )
+        .filter(ppeproduct__id=product_id, is_deleted=False, affects_stock=True)
         .distinct()
-        .count()
-    )
+    ):
+        issued_quantity += get_ppe_issue_quantity(issued_item.ppe_quantities, product_id)
 
     return max(arrived_quantity - issued_quantity, 0)
 
@@ -2842,7 +2903,7 @@ def get_due_soon_product_latest_item_ids(days: int = 30, product_name: str = 'Sp
         .filter(ppeproduct__id=target_product.id, is_deleted=False)
         .annotate(_latest_item_with_product_id=Subquery(latest_item_with_product_subquery))
         .filter(id=F('_latest_item_with_product_id'))
-        .only('id', 'issued_at', 'employee_snapshot')
+        .only('id', 'issued_at', 'employee_snapshot', 'ppe_quantities')
         .distinct()
     )
 
@@ -2851,6 +2912,7 @@ def get_due_soon_product_latest_item_ids(days: int = 30, product_name: str = 'Sp
         if not item.issued_at:
             continue
         renewal_months = _renewal_months_from_snapshot(item.employee_snapshot, rules_by_key, default_months)
+        renewal_months *= get_ppe_issue_quantity(item.ppe_quantities, target_product.id)
         if renewal_months <= 0:
             continue
         due_date = add_calendar_months(item.issued_at, renewal_months)
@@ -2883,7 +2945,7 @@ def get_overdue_product_latest_item_ids(product_id: int | None = None):
             .filter(ppeproduct__id=target_product.id, is_deleted=False)
             .annotate(_latest_item_with_product_id=Subquery(latest_item_with_product_subquery))
             .filter(id=F('_latest_item_with_product_id'))
-            .only('id', 'issued_at', 'employee_snapshot')
+            .only('id', 'issued_at', 'employee_snapshot', 'ppe_quantities')
             .distinct()
         )
 
@@ -2892,6 +2954,7 @@ def get_overdue_product_latest_item_ids(product_id: int | None = None):
             if not item.issued_at:
                 continue
             renewal_months = _renewal_months_from_snapshot(item.employee_snapshot, rules_by_key, default_months)
+            renewal_months *= get_ppe_issue_quantity(item.ppe_quantities, target_product.id)
             if renewal_months <= 0:
                 continue
             due_date = add_calendar_months(item.issued_at, renewal_months)
@@ -2943,7 +3006,7 @@ def get_overdue_product_latest_item_ids(product_id: int | None = None):
             .annotate(_latest_item_id=Subquery(latest_item_subquery))
             .filter(id=F('_latest_item_id'))
             .prefetch_related('ppeproduct')
-            .only('id', 'issued_at', 'employee_snapshot')
+            .only('id', 'issued_at', 'employee_snapshot', 'ppe_quantities')
             .distinct()
         )
 
@@ -2955,6 +3018,7 @@ def get_overdue_product_latest_item_ids(product_id: int | None = None):
                 if product.id not in active_product_ids:
                     continue
                 renewal_months = _renewal_months_global(product.id, item.employee_snapshot)
+                renewal_months *= get_ppe_issue_quantity(item.ppe_quantities, product.id)
                 if renewal_months <= 0:
                     continue
                 due_date = add_calendar_months(item.issued_at, renewal_months)
@@ -3062,6 +3126,7 @@ def get_due_soon_employee_ppe_rows(days: int = 30):
         renewal_months = lookup_effective_renewal_months(
             product, item.employee, dept_lookup, global_lookup
         )
+        renewal_months *= item.quantity_for(product.id, product.max_issue_quantity)
         if renewal_months <= 0 or not item.issued_at:
             continue
 
@@ -3097,6 +3162,7 @@ def get_due_soon_employee_ppe_rows(days: int = 30):
             'position': employee.position or '',
             'product_id': product.id,
             'product_name': product.name,
+            'quantity': item.quantity_for(product.id, product.max_issue_quantity),
             'size': size_value,
             'issued_at': item.issued_at.isoformat() if item.issued_at else None,
             'due_date': due_date.isoformat() if due_date else None,
@@ -4248,7 +4314,7 @@ class DailyIssuedItemsApiView(APIView):
         base_qs = (
             qs
             .prefetch_related('ppeproduct', confirmed_pending_prefetch)
-            .only('id', 'issued_at', 'employee_snapshot', 'ppe_sizes')
+            .only('id', 'issued_at', 'employee_snapshot', 'ppe_sizes', 'ppe_quantities')
             .order_by('-issued_at', '-id')
             .distinct()
         )
@@ -4269,7 +4335,11 @@ class DailyIssuedItemsApiView(APIView):
                     'id': p.id,
                     'name': p.name,
                     'size': size_map.get(str(p.id), ''),
+                    'quantity': item.quantity_for(p.id, p.max_issue_quantity),
                     'type_product_display': p.get_type_product_display() if p.type_product else None,
+                    'label': format_ppe_product_label(
+                        p, size_map.get(str(p.id), ''), item.quantity_for(p.id, p.max_issue_quantity)
+                    ),
                 }
                 for p in item.ppeproduct.all()
             ]
@@ -4432,7 +4502,7 @@ class ItemPPENormsListApiView(APIView):
                 'department': employee_payload.get('department'),
                 'section': employee_payload.get('section'),
             },
-            'can_edit': ensure_can_modify(request) is None,
+            'can_edit': ensure_can_manage_ppe_norms(request) is None,
             'results': rows,
         })
 
@@ -4442,7 +4512,7 @@ class ItemPPENormDetailApiView(APIView):
     permission_classes = [IsAuthenticated]
 
     def put(self, request, slug, product_id, *args, **kwargs):
-        permission_error = ensure_can_modify(request)
+        permission_error = ensure_can_manage_ppe_norms(request)
         if permission_error:
             return permission_error
 
@@ -4492,6 +4562,129 @@ class ItemPPENormDetailApiView(APIView):
             )
 
         return Response(build_ppe_norm_row(product, employee_payload))
+
+
+PPE_CARD_ADD_ROLES = [UserRole.ADMIN, UserRole.IT_CENTER, UserRole.WAREHOUSE_STAFF]
+PPE_CARD_MAX_BYTES = 15 * 1024 * 1024
+
+
+def _serialize_ppe_card(card, request):
+    if card is None:
+        return None
+    try:
+        file_url = card.pdf_file.url
+    except Exception:
+        file_url = None
+    if file_url and request is not None:
+        file_url = request.build_absolute_uri(file_url)
+    return {
+        'id': card.id,
+        'file_url': file_url,
+        'original_filename': card.original_filename or 'card.pdf',
+        'uploaded_at': card.uploaded_at,
+        'updated_at': card.updated_at,
+        'uploaded_by': (
+            f"{card.uploaded_by.last_name} {card.uploaded_by.first_name}".strip() or card.uploaded_by.username
+            if card.uploaded_by else None
+        ),
+    }
+
+
+class EmployeePpeCardApiView(APIView):
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    @staticmethod
+    def _resolve_employee(slug):
+        employee_payload = resolve_employee_from_slug(slug)
+        if not employee_payload:
+            return None, None
+        employee_slug = str(employee_payload.get('slug') or '').strip()
+        if not employee_slug:
+            return None, None
+        return employee_payload, employee_slug
+
+    def get(self, request, slug, *args, **kwargs):
+        employee_payload, employee_slug = self._resolve_employee(slug)
+        if not employee_slug:
+            return Response({'error': "Slug bo'yicha ma'lumot topilmadi"}, status=status.HTTP_404_NOT_FOUND)
+
+        card = EmployeePpeCard.objects.filter(employee_slug=employee_slug).first()
+        role = get_effective_user_role(request.user)
+        return Response({
+            'card': _serialize_ppe_card(card, request),
+            'can_add': role in PPE_CARD_ADD_ROLES,
+            'can_edit': role == UserRole.ADMIN,
+            'can_delete': role == UserRole.ADMIN,
+        })
+
+    def post(self, request, slug, *args, **kwargs):
+        employee_payload, employee_slug = self._resolve_employee(slug)
+        if not employee_slug:
+            return Response({'error': "Slug bo'yicha ma'lumot topilmadi"}, status=status.HTTP_404_NOT_FOUND)
+
+        card = EmployeePpeCard.objects.filter(employee_slug=employee_slug).first()
+        role = get_effective_user_role(request.user)
+        if card is None:
+            if role not in PPE_CARD_ADD_ROLES:
+                return Response({'error': 'У вас нет прав на добавление личной карточки.'}, status=status.HTTP_403_FORBIDDEN)
+        else:
+            if role != UserRole.ADMIN:
+                return Response({'error': 'Изменять личную карточку может только администратор.'}, status=status.HTTP_403_FORBIDDEN)
+
+        upload = request.FILES.get('file') or request.FILES.get('pdf_file')
+        if not upload:
+            return Response({'error': 'Прикрепите PDF-файл.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if upload.size and upload.size > PPE_CARD_MAX_BYTES:
+            return Response({'error': 'Файл слишком большой (макс. 15 МБ).'}, status=status.HTTP_400_BAD_REQUEST)
+
+        name_is_pdf = str(getattr(upload, 'name', '')).lower().endswith('.pdf')
+        type_is_pdf = str(getattr(upload, 'content_type', '')).lower() in {'application/pdf', 'application/x-pdf', 'application/octet-stream'}
+        header = upload.read(5)
+        upload.seek(0)
+        if not (header[:4] == b'%PDF' and (name_is_pdf or type_is_pdf)):
+            return Response({'error': 'Разрешён только файл в формате PDF.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        full_name = ' '.join(
+            part for part in [
+                str((employee_payload or {}).get('last_name') or '').strip(),
+                str((employee_payload or {}).get('first_name') or '').strip(),
+                str((employee_payload or {}).get('surname') or '').strip(),
+            ] if part
+        ).strip() or str((employee_payload or {}).get('full_name') or '').strip()
+        external_id = str((employee_payload or {}).get('external_id') or (employee_payload or {}).get('id') or '').strip()
+
+        if card is None:
+            card = EmployeePpeCard(employee_slug=employee_slug)
+        else:
+            card.pdf_file.delete(save=False)
+
+        card.employee_service_id = int(external_id) if external_id.isdigit() else card.employee_service_id
+        card.employee_full_name = full_name
+        card.employee_tabel_number = str((employee_payload or {}).get('tabel_number') or '').strip()
+        card.original_filename = str(getattr(upload, 'name', 'card.pdf'))[:255]
+        card.uploaded_by = request.user
+        card.pdf_file = upload
+        card.save()
+
+        return Response(_serialize_ppe_card(card, request), status=status.HTTP_201_CREATED)
+
+    def delete(self, request, slug, *args, **kwargs):
+        if get_effective_user_role(request.user) != UserRole.ADMIN:
+            return Response({'error': 'Удалять личную карточку может только администратор.'}, status=status.HTTP_403_FORBIDDEN)
+
+        _, employee_slug = self._resolve_employee(slug)
+        if not employee_slug:
+            return Response({'error': "Slug bo'yicha ma'lumot topilmadi"}, status=status.HTTP_404_NOT_FOUND)
+
+        card = EmployeePpeCard.objects.filter(employee_slug=employee_slug).first()
+        if card is None:
+            return Response({'error': 'Личная карточка не найдена.'}, status=status.HTTP_404_NOT_FOUND)
+
+        card.pdf_file.delete(save=False)
+        card.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 EXAM_RECORD_EDIT_ROLES = [UserRole.ADMIN, UserRole.TB_MANAGER, UserRole.WAREHOUSE_MANAGER]
@@ -4723,6 +4916,27 @@ class ItemHistoryCreateApiView(APIView):
             if size_value:
                 normalized_sizes[product_id] = size_value[:64]
 
+        raw_quantities = request.data.get('ppe_quantities', {})
+        if raw_quantities is None:
+            raw_quantities = {}
+        if not isinstance(raw_quantities, dict):
+            return Response({"error": "ppe_quantities object bo'lishi kerak"}, status=status.HTTP_400_BAD_REQUEST)
+
+        normalized_quantities = {}
+        quantity_errors = []
+        for product in products:
+            max_q = int(product.max_issue_quantity or 1)
+            requested_q = get_ppe_issue_quantity(raw_quantities, product.id)
+            if requested_q > max_q:
+                quantity_errors.append(f"{product.name} — макс. {max_q}")
+            if min(requested_q, max_q) > 1:
+                normalized_quantities[str(product.id)] = min(requested_q, max_q)
+        if quantity_errors:
+            return Response(
+                {"error": "Превышено максимальное количество за одну выдачу: " + "; ".join(quantity_errors)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         grouped_entries = {}
         for entry in product_entries:
             product = products_by_id.get(entry['product_id'])
@@ -4746,6 +4960,11 @@ class ItemHistoryCreateApiView(APIView):
                 for key, value in normalized_sizes.items()
                 if key in group_size_keys
             }
+            group_quantities = {
+                key: value
+                for key, value in normalized_quantities.items()
+                if key in group_size_keys
+            }
 
             item = Item(
                 issued_at=group_issued_at,
@@ -4754,6 +4973,7 @@ class ItemHistoryCreateApiView(APIView):
                 updatedUser=request.user,
                 affects_stock=True,
                 ppe_sizes=group_sizes,
+                ppe_quantities=group_quantities,
             )
             item.set_employee_snapshot(source_employee)
             item._history_user = request.user
@@ -4761,7 +4981,12 @@ class ItemHistoryCreateApiView(APIView):
             item.ppeproduct.set(group_products)
 
             max_renewal_months = max(
-                [get_effective_product_renewal_months(product, source_employee) for product in group_products] or [0]
+                [
+                    get_effective_product_renewal_months(product, source_employee)
+                    * get_ppe_issue_quantity(group_quantities, product.id, max_quantity=product.max_issue_quantity)
+                    for product in group_products
+                ]
+                or [0]
             )
             if max_renewal_months > 0:
                 item.next_due_date = add_calendar_months(group_issued_at, max_renewal_months - 1)
@@ -4770,6 +4995,7 @@ class ItemHistoryCreateApiView(APIView):
             pending_issue = PendingItemIssue(
                 ppeproduct_ids=[product.id for product in group_products],
                 ppe_sizes=group_sizes,
+                ppe_quantities=group_quantities,
                 status=PendingItemIssue.STATUS_CONFIRMED,
                 created_by=request.user,
                 employee_signed_at=group_issued_at,
@@ -4879,7 +5105,6 @@ def _compute_ppe_stock_rows(from_date=None, to_date=None):
 
     products = PPEProduct.objects.filter(is_active=True).order_by('name')
 
-    through_model = Item.ppeproduct.through
     rows = []
 
     def iter_arrival_size_entries(arrival):
@@ -4972,10 +5197,11 @@ def _compute_ppe_stock_rows(from_date=None, to_date=None):
                     if issued_size != normalized_size:
                         continue
 
-                    issued_total_to += 1
+                    issued_units = get_ppe_issue_quantity(issued_item.ppe_quantities, product.id)
+                    issued_total_to += issued_units
                     if from_dt and issued_item.issued_at < from_dt:
                         continue
-                    issued_period += 1
+                    issued_period += issued_units
 
                 remaining = max(arrived_total_to - issued_total_to, 0)
                 display_size = size_label_map.get(normalized_size, normalized_size)
@@ -4999,32 +5225,30 @@ def _compute_ppe_stock_rows(from_date=None, to_date=None):
                 .get('total') or 0
             )
 
-            issued_period_qs = through_model.objects.filter(
-                ppeproduct_id=product.id,
-                item__is_deleted=False,
-                item__affects_stock=True,
+            sizeless_items = list(
+                Item.objects
+                .filter(
+                    ppeproduct__id=product.id,
+                    issued_at__lte=to_dt,
+                    is_deleted=False,
+                    affects_stock=True,
+                )
+                .distinct()
             )
-            if from_dt:
-                issued_period_qs = issued_period_qs.filter(item__issued_at__gte=from_dt)
-            issued_period_qs = issued_period_qs.filter(item__issued_at__lte=to_dt)
-            issued_period = issued_period_qs.count()
+            issued_period = 0
+            issued_total_to = 0
+            for issued_item in sizeless_items:
+                units = get_ppe_issue_quantity(issued_item.ppe_quantities, product.id)
+                issued_total_to += units
+                if from_dt and issued_item.issued_at < from_dt:
+                    continue
+                issued_period += units
 
             arrived_total_to = (
                 PPEArrival.objects
                 .filter(ppeproduct_id=product.id, received_at__lte=effective_to)
                 .aggregate(total=Sum('quantity'))
                 .get('total') or 0
-            )
-
-            issued_total_to = (
-                through_model.objects
-                .filter(
-                    ppeproduct_id=product.id,
-                    item__issued_at__lte=to_dt,
-                    item__is_deleted=False,
-                    item__affects_stock=True,
-                )
-                .count()
             )
 
             remaining = max(arrived_total_to - issued_total_to, 0)
@@ -5503,6 +5727,34 @@ class ItemAddApiView(APIView):
         if not products:
             return Response({"error": "Tanlangan Средства защиты topilmadi"}, status=status.HTTP_400_BAD_REQUEST)
 
+        raw_quantities = request.data.get('ppe_quantities', {})
+        if raw_quantities is None:
+            raw_quantities = {}
+        if not isinstance(raw_quantities, dict):
+            return Response({"error": "ppe_quantities object bo'lishi kerak"}, status=status.HTTP_400_BAD_REQUEST)
+
+        normalized_quantities = {}
+        quantity_by_product_id = {}
+        quantity_errors = []
+        for product in products:
+            max_q = int(product.max_issue_quantity or 1)
+            requested_q = get_ppe_issue_quantity(raw_quantities, product.id)
+            if requested_q > max_q:
+                quantity_errors.append(f"{product.name} — макс. {max_q}")
+            quantity = min(requested_q, max_q)
+            quantity_by_product_id[product.id] = quantity
+            if quantity > 1:
+                normalized_quantities[str(product.id)] = quantity
+
+        if quantity_errors:
+            return Response(
+                {
+                    "error": "Превышено максимальное количество за одну выдачу: " + "; ".join(quantity_errors),
+                    "error_code": "ppe_quantity_exceeded",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         employee_gender = get_employee_gender_code(source_employee)
         incompatible_products = []
         disallowed_products = []
@@ -5556,7 +5808,9 @@ class ItemAddApiView(APIView):
             if not latest_issue_with_product or not latest_issue_with_product.issued_at:
                 continue
 
-            due_date = add_calendar_months(latest_issue_with_product.issued_at, renewal_months - 1)
+            # Last issue of N units postpones the next entitlement by N periods.
+            last_quantity = latest_issue_with_product.quantity_for(product.id, product.max_issue_quantity)
+            due_date = add_calendar_months(latest_issue_with_product.issued_at, renewal_months * last_quantity - 1)
             if issued_at < due_date:
                 months_left = get_months_remaining(issued_at, due_date)
                 blocked_products.append({
@@ -5602,18 +5856,24 @@ class ItemAddApiView(APIView):
             if not size_value:
                 continue
 
+            needed_quantity = quantity_by_product_id.get(product.id, 1)
             remaining_quantity = get_product_size_remaining_quantity(product.id, size_value)
-            if remaining_quantity <= 0:
+            if remaining_quantity < needed_quantity:
                 unavailable_sizes.append({
                     'product_id': product.id,
                     'name': product.name,
                     'size': size_value,
-                    'remaining': 0,
+                    'needed': needed_quantity,
+                    'remaining': max(remaining_quantity, 0),
                 })
 
         if unavailable_sizes:
             details = '; '.join(
-                f"{entry['name']} (размер {entry['size']}) yo'q"
+                (
+                    f"{entry['name']} (размер {entry['size']}): нужно {entry['needed']}, на складе {entry['remaining']}"
+                    if entry['needed'] > 1
+                    else f"{entry['name']} (размер {entry['size']}) yo'q"
+                )
                 for entry in unavailable_sizes
             )
             return Response(
@@ -5628,6 +5888,7 @@ class ItemAddApiView(APIView):
         pending_issue = PendingItemIssue(
             ppeproduct_ids=[p.id for p in products],
             ppe_sizes=normalized_sizes,
+            ppe_quantities=normalized_quantities,
             status=PendingItemIssue.STATUS_PENDING,
             created_by=request.user,
         )
@@ -6160,8 +6421,15 @@ class IssueQRCodeDetailApiView(APIView):
                 'name': product.name,
                 'type_product': product.type_product,
                 'type_product_display': product.get_type_product_display() if product.type_product else None,
-                'renewal_months': int(product.renewal_months or 0),
+                'renewal_months': int(product.renewal_months or 0) * item.quantity_for(product.id, product.max_issue_quantity),
+                'base_renewal_months': int(product.renewal_months or 0),
+                'quantity': item.quantity_for(product.id, product.max_issue_quantity),
                 'size': size_map.get(str(product.id)) or '',
+                'label': format_ppe_product_label(
+                    product,
+                    size_map.get(str(product.id)) or '',
+                    item.quantity_for(product.id, product.max_issue_quantity),
+                ),
             }
             for product in item.ppeproduct.all()
         ]
@@ -6475,6 +6743,7 @@ class PendingIssueConfirmApiView(APIView):
             addedUser=pending.created_by,
             updatedUser=pending.created_by,
             ppe_sizes=pending.ppe_sizes,
+            ppe_quantities=pending.ppe_quantities or {},
         )
         item.set_employee_snapshot(pending.employee_snapshot)
 
@@ -6567,6 +6836,7 @@ class PendingIssueDirectConfirmApiView(APIView):
             addedUser=request.user,
             updatedUser=request.user,
             ppe_sizes=pending.ppe_sizes,
+            ppe_quantities=pending.ppe_quantities or {},
         )
         item.set_employee_snapshot(pending.employee_snapshot)
 

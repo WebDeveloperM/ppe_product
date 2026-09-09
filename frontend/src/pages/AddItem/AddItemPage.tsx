@@ -26,6 +26,8 @@ type PpeOption = {
   default_size_remaining?: number | null;
   stock_available?: boolean | null;
   stock_message?: string | null;
+  max_issue_quantity?: number | null;
+  last_issue_quantity?: number | null;
 };
 
 type EmployeeSizes = {
@@ -117,6 +119,7 @@ const AddItemPage = () => {
   const [issuedAt] = useState<string>(() => toIssueDateTime24());
   const [selectedPpeIds, setSelectedPpeIds] = useState<number[]>([]);
   const [ppeSizes, setPpeSizes] = useState<Record<number, string>>({});
+  const [ppeQuantities, setPpeQuantities] = useState<Record<number, number>>({});
   const [stockChecks, setStockChecks] = useState<Record<number, StockCheckState>>({});
   const [availableSizes, setAvailableSizes] = useState<Record<number, AvailableSizesState>>({});
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -725,9 +728,11 @@ const AddItemPage = () => {
       const check = stockChecks[id];
       if (!check) return false;
       if (check.size !== sizeValue) return false;
-      return check.available === false;
+      if (check.available === false) return true;
+      const qty = Math.max(1, Number(ppeQuantities[id] || 1));
+      return qty > 1 && Number(check.remaining || 0) < qty;
     });
-  }, [selectedPpeIds, ppeSizes, stockChecks]);
+  }, [selectedPpeIds, ppeSizes, stockChecks, ppeQuantities]);
 
   const hasPendingSizeCheck = useMemo(() => {
     return selectedPpeIds.some((id) => {
@@ -856,9 +861,17 @@ const AddItemPage = () => {
       toast.info('Сначала подтвердите сотрудника через камеру');
       return;
     }
-    setSelectedPpeIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
+    setSelectedPpeIds((prev) => {
+      if (prev.includes(id)) {
+        setPpeQuantities((q) => {
+          const next = { ...q };
+          delete next[id];
+          return next;
+        });
+        return prev.filter((x) => x !== id);
+      }
+      return [...prev, id];
+    });
   };
 
   const setPpeSizeValue = (id: number, value: string) => {
@@ -866,6 +879,17 @@ const AddItemPage = () => {
       ...prev,
       [id]: value,
     }));
+  };
+
+  const getMaxQuantity = (option: PpeOption) => Math.max(1, Number(option.max_issue_quantity || 1));
+  const getPpeQuantity = (id: number) => Math.max(1, Number(ppeQuantities[id] || 1));
+  const changePpeQuantity = (option: PpeOption, delta: number) => {
+    const max = getMaxQuantity(option);
+    setPpeQuantities((prev) => {
+      const current = Math.max(1, Number(prev[option.id] || 1));
+      const next = Math.min(max, Math.max(1, current + delta));
+      return { ...prev, [option.id]: next };
+    });
   };
 
   const handleSubmit = () => {
@@ -881,6 +905,11 @@ const AddItemPage = () => {
           selectedPpeIds
             .map((id) => [String(id), (ppeSizes[id] || '').trim()])
             .filter(([, size]) => Boolean(size)),
+        ),
+        ppe_quantities: Object.fromEntries(
+          selectedPpeIds
+            .map((id) => [String(id), Math.max(1, Number(ppeQuantities[id] || 1))])
+            .filter(([, qty]) => Number(qty) > 1),
         ),
         verified_image: capturedImage,
       })
@@ -1199,15 +1228,48 @@ const AddItemPage = () => {
                                   <label className="mb-1 block text-sm text-gray-700">
                                     Размер <span className="text-red-500">*</span>
                                   </label>
-                                  <input
-                                    type="text"
-                                    value={ppeSizes[item.id] || ''}
-                                    onChange={(e) => setPpeSizeValue(item.id, e.target.value)}
-                                    placeholder={item.default_size ? `Ваш размер: ${item.default_size}` : 'Введите размер'}
-                                    className={`w-full rounded border px-2 py-1 text-sm ${
-                                      !(ppeSizes[item.id] || '').trim() ? 'border-red-300' : ''
-                                    }`}
-                                  />
+                                  <div className="flex flex-wrap items-center gap-3">
+                                    <input
+                                      type="text"
+                                      value={ppeSizes[item.id] || ''}
+                                      onChange={(e) => setPpeSizeValue(item.id, e.target.value)}
+                                      placeholder={item.default_size ? `Размер: ${item.default_size}` : 'Размер'}
+                                      className={`w-24 rounded border px-2 py-1 text-sm ${
+                                        !(ppeSizes[item.id] || '').trim() ? 'border-red-300' : ''
+                                      }`}
+                                    />
+                                    {getMaxQuantity(item) > 1 && (
+                                      <div className="flex items-center gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={() => changePpeQuantity(item, -1)}
+                                          disabled={getPpeQuantity(item.id) <= 1}
+                                          className="flex h-7 w-7 items-center justify-center rounded-full border text-lg leading-none disabled:opacity-40"
+                                          aria-label="Уменьшить количество"
+                                        >
+                                          −
+                                        </button>
+                                        <span className="min-w-[1.25rem] text-center text-base font-medium">
+                                          {getPpeQuantity(item.id)}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => changePpeQuantity(item, 1)}
+                                          disabled={getPpeQuantity(item.id) >= getMaxQuantity(item)}
+                                          className="flex h-7 w-7 items-center justify-center rounded-full border text-lg leading-none disabled:opacity-40"
+                                          aria-label="Увеличить количество"
+                                        >
+                                          +
+                                        </button>
+                                        <span className="text-xs text-gray-400">шт. (макс. {getMaxQuantity(item)})</span>
+                                      </div>
+                                    )}
+                                  </div>
+                                  {getMaxQuantity(item) > 1 && getPpeQuantity(item.id) > 1 && (
+                                    <div className="mt-1 text-xs text-amber-600">
+                                      Следующая выдача через {item.renewal_months * getPpeQuantity(item.id)} мес.
+                                    </div>
+                                  )}
                                   {}
                                   {(() => {
                                     const sizesState = availableSizes[item.id];
@@ -1284,6 +1346,14 @@ const AddItemPage = () => {
                                       return <div className="mt-1 text-xs text-gray-500">Проверка остатка...</div>;
                                     }
                                     if (check.available) {
+                                      const qty = getPpeQuantity(item.id);
+                                      if (qty > 1 && Number(check.remaining || 0) < qty) {
+                                        return (
+                                          <div className="mt-1 text-xs text-red-600">
+                                            На складе только {check.remaining}, а нужно {qty}
+                                          </div>
+                                        );
+                                      }
                                       return <div className="mt-1 text-xs text-green-600">На складе есть: {check.remaining}</div>;
                                     }
                                     return <div className="mt-1 text-xs text-red-600">{check.error || 'На складе нет такого размера'}</div>;
@@ -1388,20 +1458,27 @@ const AddItemPage = () => {
                                       <th className="px-3 py-2">№</th>
                                       <th className="px-3 py-2">Наименование</th>
                                       <th className="px-3 py-2">Ед. изм.</th>
+                                      <th className="px-3 py-2">Кол-во</th>
                                       <th className="px-3 py-2">Размер</th>
                                       <th className="px-3 py-2">Срок</th>
                                     </tr>
                                   </thead>
                                   <tbody>
-                                    {selectedPpeOptions.map((item, index) => (
+                                    {selectedPpeOptions.map((item, index) => {
+                                      const qty = getPpeQuantity(item.id);
+                                      return (
                                       <tr key={item.id} className="border-t border-stroke dark:border-strokedark">
                                         <td className="px-3 py-2">{index + 1}</td>
-                                        <td className="px-3 py-2 font-medium text-slate-900 dark:text-white">{item.name}</td>
+                                        <td className="px-3 py-2 font-medium text-slate-900 dark:text-white">
+                                          {qty > 1 ? `${qty}x ` : ''}{item.name}
+                                        </td>
                                         <td className="px-3 py-2">{item.type_product_display || item.type_product || '-'}</td>
+                                        <td className="px-3 py-2">{qty}</td>
                                         <td className="px-3 py-2">{(ppeSizes[item.id] || '').trim() || '-'}</td>
-                                        <td className="px-3 py-2">{item.renewal_months} мес.</td>
+                                        <td className="px-3 py-2">{item.renewal_months * qty} мес.</td>
                                       </tr>
-                                    ))}
+                                      );
+                                    })}
                                   </tbody>
                                 </table>
                               </div>

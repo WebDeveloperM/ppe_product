@@ -9,7 +9,7 @@ from rest_framework.test import APITestCase
 from .models import Department, Section, Employee, EmployeeFaceIdOverride, PPEProduct, PositionPPERenewalRule, PendingItemIssue, Item, PPEArrival
 from .employee_data import build_employee_snapshot
 from .employee_service_client import EmployeeServiceClientError
-from .views import build_employee_ppe_products_payload
+from .views import build_employee_ppe_products_payload, build_ppe_norm_row, is_product_allowed_for_employee
 from users.models import RolePageAccess, UserRole
 from unittest.mock import patch
 from requests import RequestException
@@ -742,6 +742,18 @@ class ItemAddGenderFilteringTests(APITestCase):
 		self.male_product = PPEProduct.objects.create(name='Спецодежда мужская', target_gender='M')
 		self.female_product = PPEProduct.objects.create(name='Спецодежда женская', target_gender='F')
 
+		# Whitelist model: a product is only offered to the position when an
+		# explicit is_allowed=True rule exists.
+		for allowed_product in (self.unisex_product, self.male_product, self.female_product):
+			PositionPPERenewalRule.objects.create(
+				department_service_id=department.id,
+				department_name=department.name,
+				position_name='Operator',
+				ppeproduct=allowed_product,
+				is_allowed=True,
+				renewal_months=0,
+			)
+
 		self.item = Item.objects.create(
 			employee_service_id=self.employee.id,
 			employee_slug=self.employee.slug,
@@ -1414,3 +1426,344 @@ class EmployeeServiceMediaProxyTests(APITestCase):
 		self.assertEqual(requests_get_mock.call_count, 2)
 		self.assertEqual(requests_get_mock.call_args_list[0].args[0], 'http://employee-service:8010/media/employee_base_images/photo.jpg')
 		self.assertEqual(requests_get_mock.call_args_list[1].args[0], 'https://192.168.101.6:5001/media/employee_base_images/photo.jpg')
+
+
+class PpeWhitelistDefaultTests(APITestCase):
+	"""A СИЗ product is offered to an employee only when an explicit
+	PositionPPERenewalRule with is_allowed=True governs it. Every product without
+	such a rule (including a freshly created one) is denied by default."""
+
+	def setUp(self):
+		self.department = Department.objects.create(name='7-Цех', boss_fullName='Boss')
+		self.section = Section.objects.create(name='Участок 1', department=self.department)
+		self.employee = Employee.objects.create(
+			first_name='Sardor', last_name='Aliyev', surname='Baxtiyorovich',
+			tabel_number='WL-001', gender='M', height='182', clothe_size='52', shoe_size='43',
+			section=self.section, department=self.department, position='Сварщик',
+		)
+		self.allowed_product = PPEProduct.objects.create(name='Каска', renewal_months=24, target_gender='ALL')
+		self.other_product = PPEProduct.objects.create(name='Мужской костюм с брюками (ИТР)', renewal_months=12, target_gender='ALL')
+
+		self.employee_payload = build_employee_snapshot({
+			'id': self.employee.id,
+			'external_id': str(self.employee.id),
+			'slug': self.employee.slug,
+			'first_name': self.employee.first_name,
+			'last_name': self.employee.last_name,
+			'surname': self.employee.surname,
+			'tabel_number': self.employee.tabel_number,
+			'gender': 'M',
+			'position': 'Сварщик',
+			'department': {'id': self.department.id, 'name': self.department.name},
+			'section': {'id': self.section.id, 'name': self.section.name, 'department_id': self.department.id},
+		})
+
+		PositionPPERenewalRule.objects.create(
+			department_service_id=self.department.id,
+			department_name=self.department.name,
+			position_name='Сварщик',
+			ppeproduct=self.allowed_product,
+			is_allowed=True,
+			renewal_months=24,
+		)
+
+	def test_only_explicitly_allowed_products_are_offered(self):
+		rows = build_employee_ppe_products_payload(self.employee_payload)
+		self.assertEqual({row['name'] for row in rows}, {'Каска'})
+
+	def test_product_without_rule_is_denied(self):
+		self.assertTrue(is_product_allowed_for_employee(self.allowed_product, self.employee_payload))
+		self.assertFalse(is_product_allowed_for_employee(self.other_product, self.employee_payload))
+
+	def test_newly_created_product_is_denied_by_default(self):
+		fresh_product = PPEProduct.objects.create(name='Новый жилет', renewal_months=0, target_gender='ALL')
+		self.assertFalse(is_product_allowed_for_employee(fresh_product, self.employee_payload))
+		rows = build_employee_ppe_products_payload(self.employee_payload)
+		self.assertNotIn('Новый жилет', {row['name'] for row in rows})
+
+	def test_explicit_deny_rule_keeps_product_hidden(self):
+		PositionPPERenewalRule.objects.create(
+			department_service_id=self.department.id,
+			department_name=self.department.name,
+			position_name='Сварщик',
+			ppeproduct=self.other_product,
+			is_allowed=False,
+			renewal_months=0,
+		)
+		self.assertFalse(is_product_allowed_for_employee(self.other_product, self.employee_payload))
+		rows = build_employee_ppe_products_payload(self.employee_payload)
+		self.assertEqual({row['name'] for row in rows}, {'Каска'})
+
+	def test_norm_row_marks_unruled_product_as_not_allowed(self):
+		row = build_ppe_norm_row(self.other_product, self.employee_payload)
+		self.assertFalse(row['is_allowed'])
+		self.assertFalse(row['has_custom_rule'])
+		allowed_row = build_ppe_norm_row(self.allowed_product, self.employee_payload)
+		self.assertTrue(allowed_row['is_allowed'])
+		self.assertTrue(allowed_row['has_custom_rule'])
+
+
+class PpeNormsManagementPermissionTests(APITestCase):
+	"""Only admin and warehouse staff may grant/edit СИЗ norms."""
+
+	def setUp(self):
+		self.department = Department.objects.create(name='9-Цех', boss_fullName='Boss')
+		self.section = Section.objects.create(name='Участок A', department=self.department)
+		self.product = PPEProduct.objects.create(name='Каска', renewal_months=24, target_gender='ALL')
+		self.employee_payload = {
+			'slug': 'wl-777-anvar-karimov',
+			'position': 'Слесарь',
+			'department': {'id': self.department.id, 'name': self.department.name},
+			'section': {'id': self.section.id, 'name': self.section.name},
+		}
+
+	def _user(self, role):
+		user = User.objects.create_user(username=f'norm_{role}', password='test12345')
+		profile, _ = UserRole.objects.get_or_create(user=user)
+		profile.role = role
+		profile.save(update_fields=['role'])
+		return user
+
+	@patch('base.views.fetch_employee_by_slug_or_404')
+	def test_it_center_cannot_edit_norms_but_warehouse_staff_can(self, fetch_employee_mock):
+		fetch_employee_mock.return_value = self.employee_payload
+		url = f'/api/v1/item-view/{self.employee_payload["slug"]}/ppe-norms/{self.product.id}/'
+		body = {'is_allowed': True, 'renewal_months': 12}
+
+		self.client.force_authenticate(user=self._user(UserRole.IT_CENTER))
+		self.assertEqual(self.client.put(url, body, format='json').status_code, 403)
+
+		self.client.force_authenticate(user=self._user(UserRole.WAREHOUSE_STAFF))
+		self.assertEqual(self.client.put(url, body, format='json').status_code, 200)
+		self.assertTrue(
+			PositionPPERenewalRule.objects.filter(position_name='Слесарь', ppeproduct=self.product, is_allowed=True).exists()
+		)
+
+	def test_it_center_cannot_create_settings_norm_rule(self):
+		self.client.force_authenticate(user=self._user(UserRole.IT_CENTER))
+		response = self.client.post(
+			'/api/v1/settings/ppe-department-rules/',
+			{
+				'position_entries': [{'department_service_id': self.department.id, 'department_name': '9-Цех', 'position_name': 'Слесарь'}],
+				'product_rules': [{'ppeproduct': self.product.id, 'renewal_months': 12, 'is_allowed': True}],
+			},
+			format='json',
+		)
+		self.assertEqual(response.status_code, 403)
+		# ...but viewing the list stays allowed for it_center
+		self.assertEqual(self.client.get('/api/v1/settings/ppe-department-rules/').status_code, 200)
+
+
+class PpeIssueQuantityTests(APITestCase):
+	"""Футболка can be issued up to `max_issue_quantity` per visit; issuing N
+	units multiplies the renewal period and stock deduction by N."""
+
+	def setUp(self):
+		from .serializers import ItemSerializer
+		from .views import build_employee_ppe_products_payload, format_ppe_product_label
+		self.ItemSerializer = ItemSerializer
+		self.build_payload = build_employee_ppe_products_payload
+		self.format_label = format_ppe_product_label
+
+		self.admin = User.objects.create_superuser(username='qty_admin', password='test12345')
+		self.client.force_authenticate(user=self.admin)
+
+		self.department = Department.objects.create(name='5-Цех', boss_fullName='Boss')
+		self.section = Section.objects.create(name='Участок 5', department=self.department)
+		self.employee = Employee.objects.create(
+			first_name='Ziyoviddin', last_name='Nusratov', surname='Anvarovich',
+			tabel_number='QTY-4828', gender='M', height='176', clothe_size='52', shoe_size='42',
+			section=self.section, department=self.department, position='Оператор',
+		)
+		self.tshirt = PPEProduct.objects.create(
+			name='Футболка', type_product='ШТ', renewal_months=6, target_gender='ALL',
+			max_issue_quantity=2,
+		)
+		PositionPPERenewalRule.objects.create(
+			department_service_id=self.department.id, department_name=self.department.name,
+			position_name='Оператор', ppeproduct=self.tshirt, is_allowed=True, renewal_months=6,
+		)
+		PPEArrival.objects.create(ppeproduct=self.tshirt, quantity=5, size='52', received_at=timezone.now().date())
+
+		self.snapshot = build_employee_snapshot({
+			'id': self.employee.id, 'external_id': str(self.employee.id), 'slug': self.employee.slug,
+			'first_name': self.employee.first_name, 'last_name': self.employee.last_name, 'surname': self.employee.surname,
+			'tabel_number': self.employee.tabel_number, 'gender': 'M', 'position': 'Оператор',
+			'clothe_size': '52',
+			'department': {'id': self.department.id, 'name': self.department.name},
+			'section': {'id': self.section.id, 'name': self.section.name, 'department_id': self.department.id},
+		})
+
+	def _make_item(self, quantity, *, days_ago=0, size='52', slug=None):
+		item = Item(
+			employee_service_id=self.employee.id, employee_slug=self.employee.slug, slug=slug,
+			employee_snapshot=self.snapshot, issued_at=timezone.now() - timedelta(days=days_ago),
+			affects_stock=True, is_deleted=False,
+			ppe_sizes={str(self.tshirt.id): size},
+			ppe_quantities=({str(self.tshirt.id): quantity} if quantity > 1 else {}),
+		)
+		item.save()
+		item.ppeproduct.set([self.tshirt])
+		item.refresh_from_db()
+		return item
+
+	def test_issue_two_units_doubles_next_due_date(self):
+		item = self._make_item(2)
+		delta_days = (item.next_due_date - item.issued_at).days
+		self.assertGreater(delta_days, 330)  # ~12 months, not ~6
+
+		single = self._make_item(1)
+		single_delta = (single.next_due_date - single.issued_at).days
+		self.assertLess(single_delta, 200)  # ~6 months
+
+	def test_serializer_shows_quantity_and_multiplied_renewal(self):
+		item = self._make_item(2)
+		data = self.ItemSerializer(item, context={'include_ppe_split': True}).data
+		row = next(r for r in data['ppeproduct_info'] if r['id'] == self.tshirt.id)
+		self.assertEqual(row['quantity'], 2)
+		self.assertEqual(row['renewal_months'], 12)
+		self.assertEqual(row['base_renewal_months'], 6)
+
+		single = self._make_item(1)
+		single_row = next(
+			r for r in self.ItemSerializer(single).data['ppeproduct_info'] if r['id'] == self.tshirt.id
+		)
+		self.assertEqual(single_row['quantity'], 1)
+		self.assertEqual(single_row['renewal_months'], 6)
+
+	def test_two_units_deduct_two_from_stock(self):
+		from .views import get_product_size_remaining_quantity, get_product_total_remaining_quantity
+		self._make_item(2)
+		self.assertEqual(get_product_size_remaining_quantity(self.tshirt.id, '52'), 3)
+		self.assertEqual(get_product_total_remaining_quantity(self.tshirt.id), 3)
+
+	def test_add_item_payload_uses_last_issue_quantity_for_next_due(self):
+		self._make_item(2, days_ago=30)
+		rows = self.build_payload(self.snapshot)
+		row = next(r for r in rows if r['id'] == self.tshirt.id)
+		self.assertEqual(row['max_issue_quantity'], 2)
+		self.assertEqual(row['last_issue_quantity'], 2)
+		self.assertEqual(row['effective_renewal_months'], 12)
+		self.assertFalse(row['can_issue'])  # 30 days < ~12 months
+
+	def test_add_item_post_rejects_quantity_above_max(self):
+		self._make_item(1, days_ago=400, slug=self.employee.slug)
+		resp = self.client.post(
+			f'/api/v1/add-item/{self.employee.slug}',
+			{'ppeproduct': [self.tshirt.id], 'ppe_sizes': {str(self.tshirt.id): '52'},
+			 'ppe_quantities': {str(self.tshirt.id): 3}},
+			format='json',
+		)
+		self.assertEqual(resp.status_code, 400)
+		self.assertEqual(resp.data.get('error_code'), 'ppe_quantity_exceeded')
+
+	def test_add_item_post_stores_quantity_on_pending_issue(self):
+		self._make_item(1, days_ago=400, slug=self.employee.slug)
+		resp = self.client.post(
+			f'/api/v1/add-item/{self.employee.slug}',
+			{'ppeproduct': [self.tshirt.id], 'ppe_sizes': {str(self.tshirt.id): '52'},
+			 'ppe_quantities': {str(self.tshirt.id): 2}},
+			format='json',
+		)
+		self.assertEqual(resp.status_code, 201, resp.data)
+		pending = PendingItemIssue.objects.get(id=resp.data['pending_issue_id'])
+		self.assertEqual(pending.ppe_quantities.get(str(self.tshirt.id)), 2)
+
+	def test_label_helper_and_daily_issued_prefix(self):
+		self.assertEqual(self.format_label(self.tshirt, '52', 2), '2x Футболка (ШТ, размер 52)')
+		self.assertEqual(self.format_label(self.tshirt, '52', 1), 'Футболка (ШТ, размер 52)')
+
+		self._make_item(2)
+		today = timezone.localdate().isoformat()
+		resp = self.client.get('/api/v1/daily-issued-items/', {'issued_at': today, 'no_pagination': 'true'})
+		self.assertEqual(resp.status_code, 200)
+		labels = [p['label'] for row in resp.data['results'] for p in row['ppeproduct_info']]
+		self.assertIn('2x Футболка (ШТ, размер 52)', labels)
+
+	def test_item_with_null_quantities_is_deletable_and_reads_as_one(self):
+		# ppe_quantities is nullable: a legacy/edge row with NULL must not break
+		# reads or deletion (regression for the historicalitem NOT NULL crash).
+		item = self._make_item(2)
+		Item.objects.filter(pk=item.pk).update(ppe_quantities=None)
+		item.refresh_from_db()
+		self.assertEqual(item.quantity_for(self.tshirt.id, self.tshirt.max_issue_quantity), 1)
+		row = next(
+			r for r in self.ItemSerializer(item).data['ppeproduct_info'] if r['id'] == self.tshirt.id
+		)
+		self.assertEqual(row['quantity'], 1)
+		item.delete()  # must not raise IntegrityError on base_historicalitem
+		self.assertFalse(Item.objects.filter(pk=item.pk).exists())
+
+
+class EmployeePpeCardTests(APITestCase):
+	"""Per-employee PDF card: add = admin/it_center/warehouse_staff, edit+delete = admin only."""
+
+	PDF = b'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF'
+
+	def setUp(self):
+		from .models import EmployeePpeCard
+		self.EmployeePpeCard = EmployeePpeCard
+		dep = Department.objects.create(name='Card Dep', boss_fullName='B')
+		sec = Section.objects.create(name='Card Sec', department=dep)
+		self.employee = Employee.objects.create(
+			first_name='Kamol', last_name='Kartov', surname='Kartovich', tabel_number='CARD-1',
+			gender='M', height='1', clothe_size='1', shoe_size='1', section=sec, department=dep, position='Оператор',
+		)
+		self.item = Item.objects.create(
+			employee_service_id=self.employee.id, employee_slug=self.employee.slug, slug=self.employee.slug,
+			employee_snapshot={'id': self.employee.id, 'external_id': str(self.employee.id), 'slug': self.employee.slug,
+			                   'first_name': 'Kamol', 'last_name': 'Kartov', 'surname': 'Kartovich', 'tabel_number': 'CARD-1'},
+			issued_at=timezone.now(),
+		)
+		self.url = f'/api/v1/item-view/{self.employee.slug}/ppe-card/'
+
+	def _user(self, role):
+		u = User.objects.create_user(username=f'card_{role}', password='test12345')
+		p, _ = UserRole.objects.get_or_create(user=u)
+		p.role = role
+		p.save(update_fields=['role'])
+		return u
+
+	def _pdf(self, name='karta.pdf'):
+		return SimpleUploadedFile(name, self.PDF, content_type='application/pdf')
+
+	def test_warehouse_staff_can_add_card_admin_flags_differ(self):
+		self.client.force_authenticate(user=self._user(UserRole.WAREHOUSE_STAFF))
+		resp = self.client.post(self.url, {'file': self._pdf()}, format='multipart')
+		self.assertEqual(resp.status_code, 201, resp.data)
+		self.assertTrue(resp.data['file_url'].endswith('.pdf'))
+		self.assertEqual(self.EmployeePpeCard.objects.filter(employee_slug=self.employee.slug).count(), 1)
+
+		get = self.client.get(self.url)
+		self.assertIsNotNone(get.data['card'])
+		self.assertTrue(get.data['can_add'])
+		self.assertFalse(get.data['can_edit'])
+		self.assertFalse(get.data['can_delete'])
+
+	def test_non_pdf_is_rejected(self):
+		self.client.force_authenticate(user=self._user(UserRole.ADMIN))
+		bad = SimpleUploadedFile('karta.png', b'\x89PNG\r\n', content_type='image/png')
+		resp = self.client.post(self.url, {'file': bad}, format='multipart')
+		self.assertEqual(resp.status_code, 400)
+
+	def test_regular_user_cannot_add(self):
+		self.client.force_authenticate(user=self._user(UserRole.USER))
+		resp = self.client.post(self.url, {'file': self._pdf()}, format='multipart')
+		self.assertEqual(resp.status_code, 403)
+
+	def test_only_admin_can_replace_and_delete(self):
+		self.client.force_authenticate(user=self._user(UserRole.WAREHOUSE_STAFF))
+		self.assertEqual(self.client.post(self.url, {'file': self._pdf()}, format='multipart').status_code, 201)
+
+		# warehouse_staff cannot replace an existing card
+		staff_replace = self.client.post(self.url, {'file': self._pdf('new.pdf')}, format='multipart')
+		self.assertEqual(staff_replace.status_code, 403)
+		# ...nor delete
+		self.assertEqual(self.client.delete(self.url).status_code, 403)
+
+		admin = self._user(UserRole.ADMIN)
+		self.client.force_authenticate(user=admin)
+		self.assertEqual(self.client.post(self.url, {'file': self._pdf('adm.pdf')}, format='multipart').status_code, 201)
+		self.assertEqual(self.EmployeePpeCard.objects.filter(employee_slug=self.employee.slug).count(), 1)  # replaced, not duplicated
+		self.assertEqual(self.client.delete(self.url).status_code, 204)
+		self.assertFalse(self.EmployeePpeCard.objects.filter(employee_slug=self.employee.slug).exists())

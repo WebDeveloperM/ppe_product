@@ -83,6 +83,7 @@ function App() {
   const canAccessDailyPpeIssued = trustedRole === 'admin' || trustedRole === 'warehouse_manager' || trustedRole === 'warehouse_staff';
   const canAccessBaseImageChangeLogs = trustedRole === 'admin' || trustedRole === 'warehouse_manager' || trustedRole === 'warehouse_staff';
   const canAccessExamNorms = trustedRole === 'admin' || trustedRole === 'tb_manager' || trustedRole === 'warehouse_manager';
+  const canManagePpeNorms = trustedRole === 'admin' || trustedRole === 'warehouse_staff';
   const fallbackRoute = getFirstAccessibleRoute(pageAccess) || '/no-access';
 
   const getDeniedRoute = () => (fallbackRoute === pathname ? '/no-access' : fallbackRoute);
@@ -198,7 +199,7 @@ function App() {
           path="/add-compyuter"
           element={
             <>
-              <PageTitle title="Добавить компьютер" />
+              <PageTitle title="Добавить сотрудника" />
               <AddCompyuter />
             </>
           }
@@ -208,7 +209,7 @@ function App() {
           path={`/edit-computer/:slug`}
           element={
             <>
-              <PageTitle title="Редактирование компьютер" />
+              <PageTitle title="Редактировать сотрудника" />
               <EditCompyuterPage />
             </>
           }
@@ -359,7 +360,7 @@ function App() {
         <Route
           path="/nastroyka/ppe-norms"
           element={
-            isAuthenticated() && canAccessSettings ? (
+            isAuthenticated() && canAccessSettings && canManagePpeNorms ? (
               <>
                 <PageTitle title="Нормы выдачи по должностям" />
                 <DepartmentPPERulePage />
@@ -372,7 +373,7 @@ function App() {
         <Route
           path="/nastroyka/ppe-norms/create"
           element={
-            isAuthenticated() && canAccessSettings ? (
+            isAuthenticated() && canAccessSettings && canManagePpeNorms ? (
               <>
                 <PageTitle title="Нормы выдачи по должностям" />
                 <DepartmentPPERulePage />

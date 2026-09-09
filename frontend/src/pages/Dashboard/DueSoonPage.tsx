@@ -27,6 +27,7 @@ type DueSoonRow = {
   position: string;
   product_id: number;
   product_name: string;
+  quantity?: number | null;
   size: string;
   issued_at: string | null;
   due_date: string | null;
@@ -64,6 +65,12 @@ type DueSoonTab = 'employees' | 'summary';
 
 const MONTH_OPTIONS = [1, 2, 3, 6, 12];
 const PAGE_SIZE = 50;
+
+const formatDueSoonProduct = (row: { product_name?: string | null; quantity?: number | null }) => {
+  const qty = Number(row?.quantity || 1);
+  const name = row?.product_name || '-';
+  return qty > 1 ? `${qty}x ${name}` : name;
+};
 
 
 const formatDateTime = (value?: string | null) => {
@@ -299,7 +306,7 @@ const DueSoonPage = () => {
               offset + idx + 1,
               row.tabel_number || '-',
               row.employee_name || '-',
-              row.product_name || '-',
+              formatDueSoonProduct(row),
               row.size || '-',
               row.department_name || '-',
               row.section_name || '-',
@@ -481,7 +488,7 @@ const DueSoonPage = () => {
                         <td className="px-3 py-2 text-slate-500">{(currentPage - 1) * PAGE_SIZE + idx + 1}</td>
                         <td className="px-3 py-2">{row.tabel_number || '-'}</td>
                         <td className="px-3 py-2 font-medium text-slate-900 dark:text-white">{row.employee_name || '-'}</td>
-                        <td className="px-3 py-2">{row.product_name || '-'}</td>
+                        <td className="px-3 py-2">{formatDueSoonProduct(row)}</td>
                         <td className="px-3 py-2">
                           <span className="inline-flex rounded-full bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-700">
                             {row.size || '-'}

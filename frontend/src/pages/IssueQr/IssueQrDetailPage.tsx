@@ -21,6 +21,8 @@ type ProductInfo = {
   type_product?: string | null;
   type_product_display?: string | null;
   renewal_months?: number;
+  quantity?: number | null;
+  label?: string | null;
   size?: string | null;
 };
 
@@ -205,7 +207,9 @@ export default function IssueQrDetailPage() {
                   {data.products.map((product, index) => (
                     <tr key={`${product.id}-${index}`} className="border-t border-slate-200">
                       <td className="px-4 py-3 text-slate-700">{index + 1}</td>
-                      <td className="px-4 py-3 font-medium text-slate-900">{product.name}</td>
+                      <td className="px-4 py-3 font-medium text-slate-900">
+                        {product.quantity && product.quantity > 1 ? `${product.quantity}x ` : ''}{product.name}
+                      </td>
                       <td className="px-4 py-3 text-slate-700">{product.size || '-'}</td>
                       <td className="px-4 py-3 text-slate-700">{product.type_product_display || product.type_product || '-'}</td>
                       <td className="px-4 py-3 text-slate-700">{product.renewal_months ?? '-'} мес.</td>

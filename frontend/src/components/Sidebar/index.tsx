@@ -28,6 +28,7 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
   const canSeePPEArrival = pageAccess.ppe_arrival;
   const canSeeStatistics = pageAccess.statistics;
   const canEditBaseSettings = role === 'admin' || role === 'it_center' || role === 'warehouse_staff';
+  const canManagePpeNorms = role === 'admin' || role === 'warehouse_staff';
   const canManageExamNorms = role === 'admin' || role === 'tb_manager' || role === 'warehouse_manager';
   const canManageFaceIdControl = featureAccess.face_id_control;
   const isSettingsRoute = pathname === '/nastroyka' || pathname.startsWith('/nastroyka/');
@@ -130,7 +131,7 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
           ),
         }
       : null,
-    canEditBaseSettings
+    canManagePpeNorms
       ? {
           to: '/nastroyka/ppe-norms',
           label: 'Нормы выдачи по должностям',

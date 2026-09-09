@@ -27,6 +27,8 @@ type IssueProduct = {
   id: number;
   name: string;
   size?: string;
+  quantity?: number | null;
+  label?: string | null;
   type_product_display?: string | null;
 };
 
@@ -97,16 +99,21 @@ const buildFullName = (employee?: EmployeeInfo) => {
 const buildProductsLabel = (products?: IssueProduct[]) => {
   if (!Array.isArray(products) || products.length === 0) return '—';
   return products.map((product) => {
+    if (product?.label) return String(product.label).trim();
+    const qty = Number(product?.quantity || 1);
+    const prefix = qty > 1 ? `${qty}x ` : '';
     const base = String(product?.name || '').trim();
     const details = [product?.type_product_display, product?.size ? `размер ${product.size}` : '']
       .map((part) => String(part || '').trim()).filter(Boolean).join(', ');
     if (!base) return details || '—';
-    return details ? `${base} (${details})` : base;
+    return details ? `${prefix}${base} (${details})` : `${prefix}${base}`;
   }).join('; ');
 };
 
 const getProductNames = (products?: IssueProduct[]) =>
-  Array.isArray(products) ? products.map((p) => String(p?.name || '').trim()).filter(Boolean) : [];
+  Array.isArray(products)
+    ? products.map((p) => String(p?.label || p?.name || '').trim()).filter(Boolean)
+    : [];
 
 const mapApiRow = (item: DailyIssuedApiRow): DailyIssueRow => {
   const employee = item?.employee;

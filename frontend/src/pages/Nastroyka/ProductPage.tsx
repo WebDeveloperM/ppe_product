@@ -10,6 +10,7 @@ type PPEProduct = {
   name: string;
   renewal_months: number;
   low_stock_threshold: number;
+  max_issue_quantity: number;
   type_product: 'Комплект' | 'Пара' | 'ШТ' | '';
   target_gender: 'ALL' | 'M' | 'F';
   is_active: boolean;
@@ -58,6 +59,7 @@ const ProductPage = () => {
   const [productName, setProductName] = useState('');
   const [productRenewalMonths, setProductRenewalMonths] = useState<string>('');
   const [productLowStockThreshold, setProductLowStockThreshold] = useState<string>('');
+  const [productMaxQuantity, setProductMaxQuantity] = useState<string>('1');
   const [productType, setProductType] = useState<'Комплект' | 'Пара' | 'ШТ'>('ШТ');
   const [productGender, setProductGender] = useState<'ALL' | 'M' | 'F'>('ALL');
   const [editingProductId, setEditingProductId] = useState<number | null>(null);
@@ -68,6 +70,7 @@ const ProductPage = () => {
     setProductName('');
     setProductRenewalMonths('');
     setProductLowStockThreshold('');
+    setProductMaxQuantity('1');
     setProductType('ШТ');
     setProductGender('ALL');
   };
@@ -116,6 +119,7 @@ const ProductPage = () => {
           name: productName.trim(),
           renewal_months: Number(productRenewalMonths || 0),
           low_stock_threshold: Number(productLowStockThreshold || 0),
+          max_issue_quantity: Math.max(1, Number(productMaxQuantity || 1)),
           type_product: productType,
           target_gender: productGender,
           is_active: currentProduct?.is_active ?? true,
@@ -130,6 +134,7 @@ const ProductPage = () => {
           name: productName.trim(),
           renewal_months: Number(productRenewalMonths || 0),
           low_stock_threshold: Number(productLowStockThreshold || 0),
+          max_issue_quantity: Math.max(1, Number(productMaxQuantity || 1)),
           type_product: productType,
           target_gender: productGender,
           is_active: true,
@@ -149,6 +154,7 @@ const ProductPage = () => {
     setProductName(item.name || '');
     setProductRenewalMonths(String(item.renewal_months ?? ''));
     setProductLowStockThreshold(String(item.low_stock_threshold ?? ''));
+    setProductMaxQuantity(String(item.max_issue_quantity ?? 1));
     setProductType((item.type_product || 'ШТ') as 'Комплект' | 'Пара' | 'ШТ');
     setProductGender((item.target_gender || 'ALL') as 'ALL' | 'M' | 'F');
     setIsProductModalOpen(true);
@@ -236,6 +242,7 @@ const ProductPage = () => {
                     <th className="px-3 py-2 text-left font-semibold">Для кого</th>
                     <th className="px-3 py-2 text-left font-semibold">Срок (мес.)</th>
                     <th className="px-3 py-2 text-left font-semibold">Порог</th>
+                    <th className="px-3 py-2 text-left font-semibold">Макс. за выдачу</th>
                     {isAdmin && <th className="px-3 py-2 text-left font-semibold">Действия</th>}
                   </tr>
                 </thead>
@@ -247,6 +254,7 @@ const ProductPage = () => {
                       <td className="px-3 py-2">{getProductGenderLabel(item.target_gender)}</td>
                       <td className="px-3 py-2">{item.renewal_months}</td>
                       <td className="px-3 py-2">{item.low_stock_threshold}</td>
+                      <td className="px-3 py-2">{item.max_issue_quantity ?? 1}</td>
                       {isAdmin && (
                         <td className="px-3 py-2">
                           <div className="flex items-center gap-2">
@@ -325,6 +333,17 @@ const ProductPage = () => {
                 placeholder="Порог остатка"
                 className="w-full rounded border border-stroke bg-transparent px-3 py-2 dark:border-strokedark dark:bg-transparent"
               />
+              <label className="flex flex-col gap-1 text-xs text-slate-500 dark:text-slate-400">
+                Макс. количество за одну выдачу
+                <input
+                  type="number"
+                  min={1}
+                  value={productMaxQuantity}
+                  onChange={(e) => setProductMaxQuantity(e.target.value)}
+                  placeholder="1"
+                  className="w-full rounded border border-stroke bg-transparent px-3 py-2 text-sm text-slate-700 dark:border-strokedark dark:bg-transparent dark:text-slate-200"
+                />
+              </label>
             </div>
           </form>
         </Modal.Body>

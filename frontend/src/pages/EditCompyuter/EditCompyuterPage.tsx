@@ -23,7 +23,7 @@ const EditCompyuterPage = () => {
   }
   return (
     <>
-      <Breadcrumb pageName="Редактирование компьютер" />
+      <Breadcrumb pageName="Редактировать сотрудника" />
 
       <div className="grid grid-cols-1 sm:grid-cols-4">
         <div className="col-span-4">

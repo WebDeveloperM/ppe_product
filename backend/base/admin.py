@@ -9,6 +9,13 @@ from django.utils import timezone
 admin.site.register(ResponsiblePerson)
 
 
+@admin.register(EmployeePpeCard)
+class EmployeePpeCardAdmin(admin.ModelAdmin):
+    list_display = ('employee_full_name', 'employee_slug', 'employee_tabel_number', 'uploaded_by', 'uploaded_at', 'updated_at')
+    search_fields = ('employee_full_name', 'employee_slug', 'employee_tabel_number')
+    readonly_fields = ('uploaded_at', 'updated_at')
+
+
 @admin.register(PPEProduct)
 class PPEProductAdmin(admin.ModelAdmin):
     list_display = ('name', 'type_product', 'renewal_months', 'is_active')

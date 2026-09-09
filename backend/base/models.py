@@ -162,6 +162,11 @@ class PPEProduct(models.Model):
     
     renewal_months = models.PositiveIntegerField(default=0, verbose_name="Срок обновления (в месяцах)", help_text="0 bo'lsa muddat yo'q (cheklanmagan)")
     low_stock_threshold = models.PositiveIntegerField(default=0, verbose_name="Порог остатка")
+    max_issue_quantity = models.PositiveIntegerField(
+        default=1,
+        verbose_name="Макс. количество за одну выдачу",
+        help_text="Сколько единиц можно выдать за один раз. При выдаче N единиц срок следующей выдачи увеличивается в N раз.",
+    )
     type_product = models.CharField(max_length=255, choices=[('Комплект', 'Комплект'), ('Пара', 'Пара'), ('ШТ','ШТ')], verbose_name="Единица измерения", blank=True, null=True)
     target_gender = models.CharField(
         max_length=3,
@@ -181,6 +186,25 @@ class PPEProduct(models.Model):
 
 def normalize_employee_position(value):
     return ' '.join(str(value or '').strip().lower().split())
+
+
+def get_ppe_issue_quantity(quantities, product_id, *, max_quantity=None):
+    """Issued quantity for a product from an Item/PendingItemIssue ``ppe_quantities``
+    map. Missing/invalid -> 1. Clamped to [1, max_quantity] when a cap is given."""
+    raw = None
+    if isinstance(quantities, dict):
+        raw = quantities.get(str(product_id), quantities.get(product_id))
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        value = 1
+    value = max(value, 1)
+    if max_quantity:
+        try:
+            value = min(value, int(max_quantity))
+        except (TypeError, ValueError):
+            pass
+    return value
 
 
 class DepartmentPPERenewalRule(models.Model):
@@ -302,6 +326,7 @@ class Item(models.Model):
     employee_snapshot = models.JSONField(default=dict, blank=True, verbose_name='Снимок сотрудника')
     ppeproduct = models.ManyToManyField(PPEProduct, related_name="issues", verbose_name="Средство индивидуальной защиты")
     ppe_sizes = models.JSONField(default=dict, blank=True, verbose_name="Размеры СИЗ")
+    ppe_quantities = models.JSONField(default=dict, blank=True, null=True, verbose_name="Количество СИЗ", help_text="{ID средства: количество}, по умолчанию 1")
     image = models.ImageField(upload_to='item_images/', null=True, blank=True, verbose_name='Фото при выдаче')
     slug = models.SlugField(unique=True, blank=True, null=True)
     issued_at = models.DateTimeField(default=dt.datetime.now, verbose_name="Дата выдачи")
@@ -364,11 +389,22 @@ class Item(models.Model):
             self._build_unique_slug()
                 
         if self.pk and self.next_due_date is None:
-            max_renewal_months = self.ppeproduct.aggregate(models.Max('renewal_months'))['renewal_months__max']
-            if max_renewal_months and max_renewal_months > 0:
-                self.next_due_date = self.issued_at + datetime.timedelta(days=30 * max_renewal_months)
-                
+            effective_months = self._max_effective_renewal_months()
+            if effective_months > 0:
+                self.next_due_date = self.issued_at + datetime.timedelta(days=30 * effective_months)
+
         super().save(*args, **kwargs)
+
+    def quantity_for(self, product_id, max_quantity=None):
+        return get_ppe_issue_quantity(self.ppe_quantities, product_id, max_quantity=max_quantity)
+
+    def _max_effective_renewal_months(self):
+        """Largest ``renewal_months * issued_quantity`` across this issue's products."""
+        effective = 0
+        for product in self.ppeproduct.all():
+            months = int(product.renewal_months or 0) * self.quantity_for(product.id, product.max_issue_quantity)
+            effective = max(effective, months)
+        return effective
         
     class Meta:
         ordering = ["-issued_at", "-id"]
@@ -400,9 +436,9 @@ def set_next_due_date_on_ppe_change(sender, instance, action, **kwargs):
     if action not in {"post_add", "post_remove", "post_clear"}:
         return
 
-    max_renewal_months = instance.ppeproduct.aggregate(models.Max('renewal_months'))['renewal_months__max']
-    if max_renewal_months and max_renewal_months > 0:
-        next_due_date = instance.issued_at + datetime.timedelta(days=30 * max_renewal_months)
+    effective_months = instance._max_effective_renewal_months()
+    if effective_months > 0:
+        next_due_date = instance.issued_at + datetime.timedelta(days=30 * effective_months)
     else:
         next_due_date = None
 
@@ -425,6 +461,7 @@ class PendingItemIssue(models.Model):
     employee_snapshot = models.JSONField(default=dict, blank=True, verbose_name='Снимок сотрудника')
     ppeproduct_ids = models.JSONField(default=list, verbose_name="ID средств защиты")
     ppe_sizes = models.JSONField(default=dict, blank=True, verbose_name="Размеры СИЗ")
+    ppe_quantities = models.JSONField(default=dict, blank=True, null=True, verbose_name="Количество СИЗ")
     verified_image = models.ImageField(upload_to='pending_verified_images/', null=True, blank=True, verbose_name='Фото верификации')
     signature_image = models.ImageField(upload_to='signatures/', null=True, blank=True, verbose_name='Подпись сотрудника')
     warehouse_signature_image = models.ImageField(upload_to='signatures/', null=True, blank=True, verbose_name='Подпись кладовщика')
@@ -539,6 +576,32 @@ class EmployeeExamRecord(models.Model):
 
     def __str__(self):
         return f"{self.employee_slug} — {self.exam_date}"
+
+
+def employee_ppe_card_upload_to(instance, filename):
+    stem = slugify(str(instance.employee_slug or 'employee')) or 'employee'
+    return f"employee_ppe_cards/{stem}-{uuid.uuid4().hex[:8]}.pdf"
+
+
+class EmployeePpeCard(models.Model):
+    """Одна личная карточка учёта СИЗ (PDF) на сотрудника."""
+    employee_service_id = models.BigIntegerField(null=True, blank=True, db_index=True, verbose_name='ID сотрудника из employee_service')
+    employee_slug = models.SlugField(max_length=255, unique=True, db_index=True, verbose_name='Slug сотрудника из employee_service')
+    employee_full_name = models.CharField(max_length=255, blank=True, default='', verbose_name='ФИО сотрудника')
+    employee_tabel_number = models.CharField(max_length=255, blank=True, default='', verbose_name='Табельный номер')
+    pdf_file = models.FileField(upload_to=employee_ppe_card_upload_to, verbose_name='Личная карточка (PDF)')
+    original_filename = models.CharField(max_length=255, blank=True, default='', verbose_name='Имя файла')
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+', verbose_name='Загрузил')
+    uploaded_at = models.DateTimeField(auto_now_add=True, verbose_name='Дата загрузки')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='Дата изменения')
+
+    class Meta:
+        verbose_name = 'Личная карточка СИЗ'
+        verbose_name_plural = 'Личные карточки СИЗ'
+        ordering = ['employee_full_name', 'employee_slug', 'id']
+
+    def __str__(self):
+        return f"Карточка СИЗ — {self.employee_full_name or self.employee_slug}"
 
 
 class PositionExamRule(models.Model):

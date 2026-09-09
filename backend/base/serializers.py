@@ -59,7 +59,12 @@ class SettingsSectionSerializer(serializers.ModelSerializer):
 class PPEProductSerializer(serializers.ModelSerializer):
     class Meta:
         model = PPEProduct
-        fields = ["id", "name", "renewal_months", "low_stock_threshold", "type_product", "target_gender", "is_active"]
+        fields = ["id", "name", "renewal_months", "low_stock_threshold", "max_issue_quantity", "type_product", "target_gender", "is_active"]
+
+    def validate_max_issue_quantity(self, value):
+        if value is None or int(value) < 1:
+            return 1
+        return int(value)
 
 
 class DepartmentPPERenewalRuleSerializer(serializers.ModelSerializer):
@@ -360,6 +365,17 @@ class ItemSerializer(serializers.ModelSerializer):
             "full_name": full_name or obj.issued_by.username,
         }
 
+    def _get_product_quantity(self, product, item_obj):
+        return get_ppe_issue_quantity(
+            getattr(item_obj, 'ppe_quantities', None),
+            product.id,
+            max_quantity=getattr(product, 'max_issue_quantity', None),
+        )
+
+    def _get_display_renewal_months(self, product, item_obj):
+        """Effective renewal for this issue = position-rule renewal x issued quantity."""
+        return self._get_effective_renewal_months(product, item_obj) * self._get_product_quantity(product, item_obj)
+
     def _get_position_key(self, item_obj):
         payload = getattr(item_obj, '_employee_snapshot_override', None) or getattr(item_obj, 'employee_snapshot', None)
         employee_payload = build_employee_snapshot(payload)
@@ -421,7 +437,9 @@ class ItemSerializer(serializers.ModelSerializer):
                 "name": product.name,
                 "type_product": product.type_product,
                 "type_product_display": product.get_type_product_display() if product.type_product else None,
-                "renewal_months": self._get_effective_renewal_months(product, obj),
+                "renewal_months": self._get_display_renewal_months(product, obj),
+                "base_renewal_months": self._get_effective_renewal_months(product, obj),
+                "quantity": self._get_product_quantity(product, obj),
                 "size": size_map.get(str(product.id)) or "",
                 "is_new": product.id not in previous_ppe_ids if include_split else None,
             }
@@ -513,7 +531,9 @@ class ItemSerializer(serializers.ModelSerializer):
                         "name": product.name,
                         "type_product": product.type_product,
                         "type_product_display": product.get_type_product_display() if product.type_product else None,
-                        "renewal_months": self._get_effective_renewal_months(product, issue),
+                        "renewal_months": self._get_display_renewal_months(product, issue),
+                        "base_renewal_months": self._get_effective_renewal_months(product, issue),
+                        "quantity": self._get_product_quantity(product, issue),
                         "size": issue_size_map.get(str(product.id)) or "",
                     }
                     for product in issue.ppeproduct.all()

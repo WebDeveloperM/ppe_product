@@ -175,6 +175,7 @@ const NastroykaPage = () => {
   const canManageSettings = pageAccess.settings;
   const isAdmin = role === 'admin';
   const canEditBaseSettings = role === 'admin' || role === 'it_center' || role === 'warehouse_staff';
+  const canManagePpeNorms = role === 'admin' || role === 'warehouse_staff';
   const canManageFaceIdControl = featureAccess.face_id_control;
 
   const [loading, setLoading] = useState(true);
@@ -321,13 +322,6 @@ const NastroykaPage = () => {
                   color="bg-orange-100 text-orange-600 dark:bg-orange-900/30 dark:text-orange-400"
                 />
                 <SettingCard
-                  icon={RulesIcon}
-                  title="Нормы выдачи по должностям"
-                  count={departmentRules.length}
-                  onClick={() => navigate('/nastroyka/ppe-norms')}
-                  color="bg-teal-100 text-teal-600 dark:bg-teal-900/30 dark:text-teal-400"
-                />
-                <SettingCard
                   icon={UserCheckIcon}
                   title="Ответственное лицо"
                   count={persons.length}
@@ -335,6 +329,15 @@ const NastroykaPage = () => {
                   color="bg-purple-100 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400"
                 />
               </>
+            )}
+            {canManagePpeNorms && (
+              <SettingCard
+                icon={RulesIcon}
+                title="Нормы выдачи по должностям"
+                count={departmentRules.length}
+                onClick={() => navigate('/nastroyka/ppe-norms')}
+                color="bg-teal-100 text-teal-600 dark:bg-teal-900/30 dark:text-teal-400"
+              />
             )}
             {isAdmin && (
               <>

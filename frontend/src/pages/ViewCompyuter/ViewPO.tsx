@@ -6,6 +6,7 @@ import { GrAddCircle } from "react-icons/gr";
 import { FaRegCalendarAlt } from "react-icons/fa";
 import { FaFileExcel } from "react-icons/fa";
 import { FaFilePdf } from "react-icons/fa";
+import { FaRegIdCard, FaPencilAlt, FaTrashAlt } from "react-icons/fa";
 import * as XLSX from 'xlsx-js-style';
 import { toast } from 'react-toastify';
 import pdfMake from 'pdfmake/build/pdfmake';
@@ -21,6 +22,8 @@ type PpeInfo = {
     type_product: string | null;
     type_product_display?: string | null;
     renewal_months: number;
+    base_renewal_months?: number | null;
+    quantity?: number | null;
     is_new?: boolean | null;
 };
 
@@ -47,6 +50,12 @@ const getCurrentDateInputValue = () => {
 };
 
 const normalizeDateInputValue = (value: string) => value.replace(/[^\d/]/g, '').slice(0, 10);
+
+const formatPpeName = (product: { name?: string | null; quantity?: number | null }) => {
+    const qty = Number(product?.quantity || 1);
+    const name = product?.name || '-';
+    return qty > 1 ? `${qty}x ${name}` : name;
+};
 
 type ItemDetail = {
     id?: number;
@@ -119,6 +128,12 @@ export default function ViewPO() {
     const canExportExcel = getStoredFeatureAccess(role).dashboard_export_excel;
     const canAddItem = role === 'admin' || role === 'it_center' || role === 'warehouse_staff';
     const canAddHistory = role === 'admin' || role === 'warehouse_staff';
+
+    const [ppeCard, setPpeCard] = useState<{ id: number; file_url: string | null; original_filename: string; uploaded_at: string; uploaded_by: string | null } | null>(null);
+    const [cardPerms, setCardPerms] = useState({ can_add: false, can_edit: false, can_delete: false });
+    const [cardBusy, setCardBusy] = useState(false);
+    const cardAddInputRef = useRef<HTMLInputElement | null>(null);
+    const cardReplaceInputRef = useRef<HTMLInputElement | null>(null);
 
     const [historyModalOpen, setHistoryModalOpen] = useState(false);
     const [historyProductIds, setHistoryProductIds] = useState<number[]>([]);
@@ -294,7 +309,7 @@ export default function ViewPO() {
                 employeeData?.section?.name || '-',
                 employeeData?.department?.boss_fullName || '-',
                 `#${issue.displayNumber}`,
-                product.name || '-',
+                formatPpeName(product),
                 product.size || '-',
                 product.type_product_display || product.type_product || '-',
                 product.renewal_months ?? '-',
@@ -418,7 +433,7 @@ export default function ViewPO() {
         const ppeRows = sortedForExport.flatMap((issue) =>
             (issue.ppeproduct_info ?? []).map((product, index) => ([
                 index + 1,
-                product.name || '-',
+                formatPpeName(product),
                 product.type_product_display || product.type_product || '-',
                 product.size || '-',
                 String(product.renewal_months ?? '-'),
@@ -468,7 +483,7 @@ export default function ViewPO() {
                 (issue.ppeproduct_info ?? []).forEach((product) => {
                     const productId = Number(product.id);
                     if (!Number.isFinite(productId)) return;
-                    issuedCountsByProductId.set(productId, (issuedCountsByProductId.get(productId) || 0) + 1);
+                    issuedCountsByProductId.set(productId, (issuedCountsByProductId.get(productId) || 0) + Number(product.quantity || 1));
                 });
             });
 
@@ -486,7 +501,7 @@ export default function ViewPO() {
 
             const movementRows = sortedForExport.flatMap((issue) =>
                 (issue.ppeproduct_info ?? []).map((product) => ([
-                    product.name || '-',
+                    formatPpeName(product),
                     formatDate(issue.issued_at),
                     issue.signature_image && signatureDataBySource.get(issue.signature_image)
                         ? { image: signatureDataBySource.get(issue.signature_image), fit: [56, 16], alignment: 'center' }
@@ -746,6 +761,58 @@ export default function ViewPO() {
             .catch((err) => console.log(err));
     }, [slug, historyRefreshKey]);
 
+    const loadPpeCard = () => {
+        if (!slug) return;
+        axioss
+            .get(`${BASE_URL}/item-view/${slug}/ppe-card/`)
+            .then((r) => {
+                setPpeCard(r.data?.card ?? null);
+                setCardPerms({
+                    can_add: Boolean(r.data?.can_add),
+                    can_edit: Boolean(r.data?.can_edit),
+                    can_delete: Boolean(r.data?.can_delete),
+                });
+            })
+            .catch(() => undefined);
+    };
+    useEffect(loadPpeCard, [slug]);
+
+    const uploadPpeCard = async (file?: File | null) => {
+        if (!file || !slug) return;
+        const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+        if (!isPdf) {
+            toast.error('Разрешён только файл в формате PDF');
+            return;
+        }
+        const form = new FormData();
+        form.append('file', file);
+        setCardBusy(true);
+        try {
+            const r = await axioss.post(`${BASE_URL}/item-view/${slug}/ppe-card/`, form);
+            setPpeCard(r.data);
+            loadPpeCard();
+            toast.success('Личная карточка сохранена');
+        } catch (e: any) {
+            toast.error(e?.response?.data?.error || 'Не удалось загрузить карточку');
+        } finally {
+            setCardBusy(false);
+        }
+    };
+
+    const deletePpeCard = async () => {
+        if (!slug || !window.confirm('Удалить личную карточку СИЗ?')) return;
+        setCardBusy(true);
+        try {
+            await axioss.delete(`${BASE_URL}/item-view/${slug}/ppe-card/`);
+            setPpeCard(null);
+            toast.success('Личная карточка удалена');
+        } catch (e: any) {
+            toast.error(e?.response?.data?.error || 'Не удалось удалить карточку');
+        } finally {
+            setCardBusy(false);
+        }
+    };
+
     useEffect(() => {
         const employeeId = itemDetailData?.employee?.id;
         if (!employeeId) return;
@@ -862,6 +929,66 @@ export default function ViewPO() {
                     <div className="px-4 py-3 border-b border-stroke dark:border-strokedark flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <h2 className="font-semibold">Средства защиты</h2>
                         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
+                            <input
+                                ref={cardAddInputRef}
+                                type="file"
+                                accept="application/pdf,.pdf"
+                                hidden
+                                onChange={(e) => { uploadPpeCard(e.target.files?.[0]); e.currentTarget.value = ''; }}
+                            />
+                            <input
+                                ref={cardReplaceInputRef}
+                                type="file"
+                                accept="application/pdf,.pdf"
+                                hidden
+                                onChange={(e) => { uploadPpeCard(e.target.files?.[0]); e.currentTarget.value = ''; }}
+                            />
+                            {ppeCard ? (
+                                <div className="flex items-center gap-1">
+                                    {cardPerms.can_edit && (
+                                        <button
+                                            type="button"
+                                            onClick={() => cardReplaceInputRef.current?.click()}
+                                            disabled={cardBusy}
+                                            title="Заменить карточку"
+                                            aria-label="Заменить карточку"
+                                            className="rounded border border-stroke px-2 py-2 text-sm text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-strokedark dark:text-slate-300"
+                                        >
+                                            <FaPencilAlt />
+                                        </button>
+                                    )}
+                                    {cardPerms.can_delete && (
+                                        <button
+                                            type="button"
+                                            onClick={deletePpeCard}
+                                            disabled={cardBusy}
+                                            title="Удалить карточку"
+                                            aria-label="Удалить карточку"
+                                            className="rounded border border-stroke px-2 py-2 text-sm text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-strokedark"
+                                        >
+                                            <FaTrashAlt />
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => ppeCard.file_url && window.open(ppeCard.file_url, '_blank', 'noopener,noreferrer')}
+                                        className="flex items-center justify-center gap-2 rounded-md bg-indigo-600 py-2 px-3 text-sm font-medium text-white hover:bg-indigo-700 lg:px-4"
+                                    >
+                                        <FaRegIdCard className="text-base" />
+                                        Посмотреть картичку
+                                    </button>
+                                </div>
+                            ) : cardPerms.can_add ? (
+                                <button
+                                    type="button"
+                                    onClick={() => cardAddInputRef.current?.click()}
+                                    disabled={cardBusy}
+                                    className="flex items-center justify-center gap-2 rounded-md bg-indigo-600 py-2 px-3 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50 lg:px-4"
+                                >
+                                    <GrAddCircle className="text-base" />
+                                    {cardBusy ? 'Загрузка...' : 'Добавить картичку'}
+                                </button>
+                            ) : null}
                             <button
                                 type="button"
                                 onClick={exportFilteredHistoryToPdf}
@@ -1035,7 +1162,7 @@ export default function ViewPO() {
                                                         className={`border-b border-stroke dark:border-strokedark ${productIndex % 2 === 0 ? 'bg-white dark:bg-boxdark' : 'bg-slate-50/40 dark:bg-boxdark-2'}`}
                                                     >
                                                         <td className="px-4 py-3">{productIndex + 1}</td>
-                                                        <td className="px-4 py-3">{product.name || '-'}</td>
+                                                        <td className="px-4 py-3">{formatPpeName(product)}</td>
                                                         <td className="px-4 py-3">{product.size || '-'}</td>
                                                         <td className="px-4 py-3">{product.type_product_display || product.type_product || '-'}</td>
                                                         <td className="px-4 py-3">{product.renewal_months ?? '-'}</td>
@@ -1126,7 +1253,7 @@ export default function ViewPO() {
                                             {itemDetailData.ppeproduct_info.map((row, index) => (
                                                 <tr key={row.id} className={`border-b border-stroke dark:border-strokedark ${index % 2 === 0 ? 'bg-white dark:bg-boxdark' : 'bg-slate-50/40 dark:bg-boxdark-2'}`}>
                                                     <td className="px-4 py-3">{index + 1}</td>
-                                                    <td className="px-4 py-3">{row.name || '-'}</td>
+                                                    <td className="px-4 py-3">{formatPpeName(row)}</td>
                                                     <td className="px-4 py-3">{row.size || '-'}</td>
                                                     <td className="px-4 py-3">{row.type_product_display || row.type_product || '-'}</td>
                                                     <td className="px-4 py-3">{row.renewal_months ?? '-'}</td>
@@ -1178,8 +1305,8 @@ export default function ViewPO() {
             </div>
 
             {historyModalOpen ? (
-                <div className="fixed inset-0 z-99999 flex items-stretch justify-center bg-black/50 px-4 py-0">
-                    <div className="flex h-[70vh] w-[80vw] max-w-[80vw] flex-col rounded-md bg-white shadow-2xl dark:bg-boxdark">
+                <div className="fixed inset-0 z-99999 flex items-center justify-center overflow-y-auto bg-black/50 px-4 py-10">
+                    <div className="flex max-h-[80vh] w-[80vw] max-w-[80vw] flex-col rounded-md bg-white shadow-2xl dark:bg-boxdark">
                         <div className="flex items-center justify-between border-b border-stroke px-5 py-4 dark:border-strokedark">
                             <div>
                                 <h3 className="text-lg font-semibold text-black dark:text-white">Добавить историю</h3>
@@ -1196,7 +1323,7 @@ export default function ViewPO() {
                             </button>
                         </div>
 
-                        <div className="space-y-4 overflow-y-auto px-5 py-4">
+                        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
                             <div>
                                 <div className="mb-2 text-sm font-medium text-black dark:text-white">Средства защиты</div>
                                 {historyCatalogProducts.length > 0 ? (
