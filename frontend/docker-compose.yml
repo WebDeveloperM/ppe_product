@@ -1,9 +1,11 @@
+name: ppe_product_frontend
+
 services:
   frontend:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: tb_frontend
+    container_name: ppe_product_frontend
     ports:
       - "6060:443"
     volumes:
@@ -11,8 +13,8 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks:
-      - my_network
+      - ppe_product_net
 
 networks:
-  my_network:
+  ppe_product_net:
     driver: bridge

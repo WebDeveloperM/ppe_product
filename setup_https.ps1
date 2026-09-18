@@ -208,11 +208,11 @@ if (-not (Test-CommandExists "docker")) {
 
 $composeArgs = if ($SkipBuild) { "up -d" } else { "up -d --build" }
 
-Remove-ContainerIfExists -Name "tb_backend"
-Remove-ContainerIfExists -Name "tb_backend_https"
-Remove-ContainerIfExists -Name "tb_employee_service"
-Remove-ContainerIfExists -Name "tb_employee_https"
-Remove-ContainerIfExists -Name "tb_frontend"
+Remove-ContainerIfExists -Name "ppe_product_backend"
+Remove-ContainerIfExists -Name "ppe_product_backend_https"
+Remove-ContainerIfExists -Name "ppe_product_employee_service"
+Remove-ContainerIfExists -Name "ppe_product_employee_https"
+Remove-ContainerIfExists -Name "ppe_product_frontend"
 
 Write-Host "[3/3] Backend HTTPS containerlari ishga tushirilmoqda..." -ForegroundColor Cyan
 Push-Location $backendDir
