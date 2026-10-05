@@ -80,10 +80,10 @@ function App() {
   const canAccessDueSoonDetails = featureAccess.dashboard_due_cards;
   const canAccessFaceIdControl = featureAccess.face_id_control;
   const isAdmin = trustedRole === 'admin';
-  const canAccessDailyPpeIssued = trustedRole === 'admin' || trustedRole === 'warehouse_manager' || trustedRole === 'warehouse_staff';
-  const canAccessBaseImageChangeLogs = trustedRole === 'admin' || trustedRole === 'warehouse_manager' || trustedRole === 'warehouse_staff';
-  const canAccessExamNorms = trustedRole === 'admin' || trustedRole === 'tb_manager' || trustedRole === 'warehouse_manager';
-  const canManagePpeNorms = trustedRole === 'admin' || trustedRole === 'warehouse_staff';
+  const canAccessDailyPpeIssued = featureAccess.daily_ppe_issued;
+  const canAccessBaseImageChangeLogs = featureAccess.base_image_logs;
+  const canAccessExamNorms = featureAccess.manage_exam_norms;
+  const canManagePpeNorms = featureAccess.manage_ppe_norms;
   const fallbackRoute = getFirstAccessibleRoute(pageAccess) || '/no-access';
 
   const getDeniedRoute = () => (fallbackRoute === pathname ? '/no-access' : fallbackRoute);

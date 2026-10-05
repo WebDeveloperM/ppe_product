@@ -126,8 +126,8 @@ export default function ViewPO() {
     const role = normalizeRole(localStorage.getItem('role'));
     const canViewEmployeePPETab = getStoredFeatureAccess(role).employee_ppe_tab;
     const canExportExcel = getStoredFeatureAccess(role).dashboard_export_excel;
-    const canAddItem = role === 'admin' || role === 'it_center' || role === 'warehouse_staff';
-    const canAddHistory = role === 'admin' || role === 'warehouse_staff';
+    const canAddItem = getStoredFeatureAccess(role).modify_data;
+    const canAddHistory = getStoredFeatureAccess(role).add_issue_history;
 
     const [ppeCard, setPpeCard] = useState<{ id: number; file_url: string | null; original_filename: string; uploaded_at: string; uploaded_by: string | null } | null>(null);
     const [cardPerms, setCardPerms] = useState({ can_add: false, can_edit: false, can_delete: false });

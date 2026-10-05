@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { Button, Modal } from 'flowbite-react';
 import { FiAlertTriangle } from 'react-icons/fi';
 import axioss from '../../api/axios';
-import { normalizeRole } from '../../utils/pageAccess';
+import { getStoredFeatureAccess, normalizeRole } from '../../utils/pageAccess';
 
 const EXAM_RULE_MODAL_THEME = {
   root: {
@@ -55,7 +55,7 @@ const getBackendError = (error: any, fallback: string) => {
 const PositionExamRulePage = () => {
   const navigate = useNavigate();
   const role = useMemo(() => normalizeRole(localStorage.getItem('role')), []);
-  const canManage = role === 'admin' || role === 'tb_manager' || role === 'warehouse_manager';
+  const canManage = getStoredFeatureAccess(role).manage_exam_norms;
 
   const [loading, setLoading] = useState(true);
   const [positions, setPositions] = useState<PositionOption[]>([]);

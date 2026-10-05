@@ -1,4 +1,9 @@
-export type NormalizedRole = 'admin' | 'it_center' | 'warehouse_manager' | 'warehouse_staff' | 'tb_manager' | 'user';
+// Roles are an admin-editable catalogue on the server (users.Role), so this is
+// a role *code*, not a closed set. The built-in codes below are still named
+// explicitly because a few screens compare against them directly.
+export type NormalizedRole = string;
+
+export const BUILTIN_ROLES = ['admin', 'it_center', 'warehouse_manager', 'warehouse_staff', 'tb_manager', 'user'] as const;
 
 export type PageAccess = {
   dashboard: boolean;
@@ -15,159 +20,138 @@ export type FeatureAccess = {
   employee_ppe_tab: boolean;
   face_id_control: boolean;
   ppe_arrival_intake: boolean;
+  modify_data: boolean;
+  manage_employees: boolean;
+  manage_ppe_norms: boolean;
+  manage_exam_norms: boolean;
+  manage_ppe_products: boolean;
+  add_issue_history: boolean;
+  manage_employee_photo: boolean;
+  daily_ppe_issued: boolean;
+  base_image_logs: boolean;
 };
 
 const PAGE_ACCESS_STORAGE_KEY = 'page_access';
 const FEATURE_ACCESS_STORAGE_KEY = 'feature_access';
 
+// Legacy aliases: older clients stored the Russian label instead of the code.
+const ROLE_ALIASES: Record<string, string> = {
+  'админ': 'admin',
+  'it-center': 'it_center',
+  'it center': 'it_center',
+  'складской менеджер': 'warehouse_manager',
+  'складской рабочий': 'warehouse_staff',
+  'тб менеджер': 'tb_manager',
+};
+
 export const normalizeRole = (rawRole: string | null): NormalizedRole => {
   const value = String(rawRole || '').trim().toLowerCase();
-  if (value === 'admin' || value === 'админ') return 'admin';
-  if (value === 'it_center' || value === 'it-center' || value === 'it center') return 'it_center';
-  if (value === 'warehouse_manager' || value === 'складской менеджер') return 'warehouse_manager';
-  if (value === 'warehouse_staff' || value === 'складской рабочий') return 'warehouse_staff';
-  if (value === 'tb_manager' || value === 'тб менеджер') return 'tb_manager';
-  return 'user';
+  if (!value) return 'user';
+  // Anything else is passed through as-is: it may be a role an admin created at
+  // runtime, and collapsing it to 'user' would silently drop its permissions.
+  return ROLE_ALIASES[value] || value;
 };
 
-export const getDefaultPageAccess = (role: NormalizedRole): PageAccess => {
-  if (role === 'admin' || role === 'it_center') {
-    return {
-      dashboard: true,
-      ppe_arrival: true,
-      statistics: true,
-      settings: true,
-    };
-  }
-
-  if (role === 'warehouse_manager' || role === 'warehouse_staff') {
-    return {
-      dashboard: true,
-      ppe_arrival: true,
-      statistics: true,
-      settings: true,
-    };
-  }
-
-  if (role === 'tb_manager') {
-    return {
-      dashboard: true,
-      ppe_arrival: false,
-      statistics: false,
-      settings: true,
-    };
-  }
-
-  return {
-    dashboard: true,
-    ppe_arrival: false,
-    statistics: false,
-    settings: false,
-  };
+// Mirrors users/models.py: a baseline every role starts from, plus per-role
+// deltas for the built-ins. A role created at runtime gets the baseline until
+// the server says otherwise, so an unknown code is never more permissive.
+const DEFAULT_PAGE_ACCESS: PageAccess = {
+  dashboard: true,
+  ppe_arrival: false,
+  statistics: false,
+  settings: false,
 };
 
-export const normalizePageAccess = (rawPageAccess: any, role: NormalizedRole): PageAccess => {
-  const defaults = getDefaultPageAccess(role);
-  if (!rawPageAccess || typeof rawPageAccess !== 'object') {
+const DEFAULT_FEATURE_ACCESS: FeatureAccess = {
+  dashboard_due_cards: true,
+  dashboard_exam_cards: false,
+  dashboard_export_excel: true,
+  dashboard_delete_employee: false,
+  employee_ppe_tab: true,
+  face_id_control: false,
+  ppe_arrival_intake: false,
+  modify_data: false,
+  manage_employees: false,
+  manage_ppe_norms: false,
+  manage_exam_norms: false,
+  manage_ppe_products: false,
+  add_issue_history: false,
+  manage_employee_photo: false,
+  daily_ppe_issued: false,
+  base_image_logs: false,
+};
+
+const BUILTIN_PAGE_ACCESS_OVERRIDES: Record<string, Partial<PageAccess>> = {
+  admin: { ppe_arrival: true, statistics: true, settings: true },
+  it_center: { ppe_arrival: true, statistics: true, settings: true },
+  warehouse_manager: { ppe_arrival: true, statistics: true, settings: true },
+  warehouse_staff: { ppe_arrival: true, statistics: true, settings: true },
+  tb_manager: { settings: true },
+};
+
+const ALL_FEATURES_ENABLED = Object.keys(DEFAULT_FEATURE_ACCESS).reduce(
+  (accumulator, key) => ({ ...accumulator, [key]: true }),
+  {} as FeatureAccess,
+);
+
+const BUILTIN_FEATURE_ACCESS_OVERRIDES: Record<string, Partial<FeatureAccess>> = {
+  admin: ALL_FEATURES_ENABLED,
+  it_center: {
+    dashboard_delete_employee: true,
+    ppe_arrival_intake: true,
+    modify_data: true,
+    manage_employees: true,
+  },
+  warehouse_manager: {
+    dashboard_exam_cards: true,
+    face_id_control: true,
+    manage_exam_norms: true,
+    daily_ppe_issued: true,
+    base_image_logs: true,
+  },
+  warehouse_staff: {
+    ppe_arrival_intake: true,
+    modify_data: true,
+    manage_ppe_norms: true,
+    add_issue_history: true,
+    manage_employee_photo: true,
+    daily_ppe_issued: true,
+    base_image_logs: true,
+  },
+  tb_manager: {
+    dashboard_due_cards: false,
+    dashboard_exam_cards: true,
+    manage_exam_norms: true,
+  },
+};
+
+export const getDefaultPageAccess = (role: NormalizedRole): PageAccess => ({
+  ...DEFAULT_PAGE_ACCESS,
+  ...(BUILTIN_PAGE_ACCESS_OVERRIDES[role] || {}),
+});
+
+export const getDefaultFeatureAccess = (role: NormalizedRole): FeatureAccess => ({
+  ...DEFAULT_FEATURE_ACCESS,
+  ...(BUILTIN_FEATURE_ACCESS_OVERRIDES[role] || {}),
+});
+
+const mergeBooleanFlags = <T extends Record<string, boolean>>(raw: any, defaults: T): T => {
+  if (!raw || typeof raw !== 'object') {
     return defaults;
   }
 
-  return {
-    dashboard: typeof rawPageAccess.dashboard === 'boolean' ? rawPageAccess.dashboard : defaults.dashboard,
-    ppe_arrival: typeof rawPageAccess.ppe_arrival === 'boolean' ? rawPageAccess.ppe_arrival : defaults.ppe_arrival,
-    statistics: typeof rawPageAccess.statistics === 'boolean' ? rawPageAccess.statistics : defaults.statistics,
-    settings: typeof rawPageAccess.settings === 'boolean' ? rawPageAccess.settings : defaults.settings,
-  };
+  return (Object.keys(defaults) as Array<keyof T>).reduce((accumulator, key) => {
+    const value = raw[key as string];
+    accumulator[key] = (typeof value === 'boolean' ? value : defaults[key]) as T[keyof T];
+    return accumulator;
+  }, {} as T);
 };
 
-export const getDefaultFeatureAccess = (role: NormalizedRole): FeatureAccess => {
-  if (role === 'admin') {
-    return {
-      dashboard_due_cards: true,
-      dashboard_exam_cards: true,
-      dashboard_export_excel: true,
-      dashboard_delete_employee: true,
-      employee_ppe_tab: true,
-      face_id_control: true,
-      ppe_arrival_intake: true,
-    };
-  }
+export const normalizePageAccess = (rawPageAccess: any, role: NormalizedRole): PageAccess =>
+  mergeBooleanFlags(rawPageAccess, getDefaultPageAccess(role));
 
-  if (role === 'it_center') {
-    return {
-      dashboard_due_cards: true,
-      dashboard_exam_cards: false,
-      dashboard_export_excel: true,
-      dashboard_delete_employee: true,
-      employee_ppe_tab: true,
-      face_id_control: false,
-      ppe_arrival_intake: true,
-    };
-  }
-
-  if (role === 'warehouse_manager') {
-    return {
-      dashboard_due_cards: true,
-      dashboard_exam_cards: true,
-      dashboard_export_excel: true,
-      dashboard_delete_employee: false,
-      employee_ppe_tab: true,
-      face_id_control: true,
-      ppe_arrival_intake: false,
-    };
-  }
-
-  if (role === 'warehouse_staff') {
-    return {
-      dashboard_due_cards: true,
-      dashboard_exam_cards: false,
-      dashboard_export_excel: true,
-      dashboard_delete_employee: false,
-      employee_ppe_tab: true,
-      face_id_control: false,
-      ppe_arrival_intake: true,
-    };
-  }
-
-  if (role === 'tb_manager') {
-    return {
-      dashboard_due_cards: false,
-      dashboard_exam_cards: true,
-      dashboard_export_excel: true,
-      dashboard_delete_employee: false,
-      employee_ppe_tab: true,
-      face_id_control: false,
-      ppe_arrival_intake: false,
-    };
-  }
-
-  return {
-    dashboard_due_cards: true,
-    dashboard_exam_cards: false,
-    dashboard_export_excel: true,
-    dashboard_delete_employee: false,
-    employee_ppe_tab: true,
-    face_id_control: false,
-    ppe_arrival_intake: false,
-  };
-};
-
-export const normalizeFeatureAccess = (rawFeatureAccess: any, role: NormalizedRole): FeatureAccess => {
-  const defaults = getDefaultFeatureAccess(role);
-  if (!rawFeatureAccess || typeof rawFeatureAccess !== 'object') {
-    return defaults;
-  }
-
-  return {
-    dashboard_due_cards: typeof rawFeatureAccess.dashboard_due_cards === 'boolean' ? rawFeatureAccess.dashboard_due_cards : defaults.dashboard_due_cards,
-    dashboard_exam_cards: typeof rawFeatureAccess.dashboard_exam_cards === 'boolean' ? rawFeatureAccess.dashboard_exam_cards : defaults.dashboard_exam_cards,
-    dashboard_export_excel: typeof rawFeatureAccess.dashboard_export_excel === 'boolean' ? rawFeatureAccess.dashboard_export_excel : defaults.dashboard_export_excel,
-    dashboard_delete_employee: typeof rawFeatureAccess.dashboard_delete_employee === 'boolean' ? rawFeatureAccess.dashboard_delete_employee : defaults.dashboard_delete_employee,
-    employee_ppe_tab: typeof rawFeatureAccess.employee_ppe_tab === 'boolean' ? rawFeatureAccess.employee_ppe_tab : defaults.employee_ppe_tab,
-    face_id_control: typeof rawFeatureAccess.face_id_control === 'boolean' ? rawFeatureAccess.face_id_control : defaults.face_id_control,
-    ppe_arrival_intake: typeof rawFeatureAccess.ppe_arrival_intake === 'boolean' ? rawFeatureAccess.ppe_arrival_intake : defaults.ppe_arrival_intake,
-  };
-};
+export const normalizeFeatureAccess = (rawFeatureAccess: any, role: NormalizedRole): FeatureAccess =>
+  mergeBooleanFlags(rawFeatureAccess, getDefaultFeatureAccess(role));
 
 export const getStoredPageAccess = (role?: NormalizedRole): PageAccess => {
   const resolvedRole = role || normalizeRole(localStorage.getItem('role'));

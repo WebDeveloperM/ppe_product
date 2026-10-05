@@ -956,8 +956,7 @@ def build_latest_item_payload_for_employee(employee_payload, request=None):
 
 
 def ensure_can_modify(request):
-    role = get_effective_user_role(request.user)
-    if role in [UserRole.ADMIN, UserRole.IT_CENTER, UserRole.WAREHOUSE_STAFF]:
+    if user_has_feature_access(request.user, 'modify_data'):
         return None
     return Response(
         {"error": "У вас есть только права на просмотр."},
@@ -966,18 +965,16 @@ def ensure_can_modify(request):
 
 
 def ensure_can_manage_ppe_norms(request):
-    role = get_effective_user_role(request.user)
-    if role in [UserRole.ADMIN, UserRole.WAREHOUSE_STAFF]:
+    if user_has_feature_access(request.user, 'manage_ppe_norms'):
         return None
     return Response(
-        {"error": "Управлять нормами выдачи СИЗ могут только администратор и складской рабочий."},
+        {"error": "У вас нет прав на управление нормами выдачи СИЗ."},
         status=status.HTTP_403_FORBIDDEN,
     )
 
 
 def ensure_can_add_issue_history(request):
-    role = get_effective_user_role(request.user)
-    if role in [UserRole.ADMIN, UserRole.WAREHOUSE_STAFF]:
+    if user_has_feature_access(request.user, 'add_issue_history'):
         return None
     return Response(
         {"error": "У вас нет прав на добавление истории выдачи."},
@@ -986,8 +983,7 @@ def ensure_can_add_issue_history(request):
 
 
 def ensure_can_manage_employees(request):
-    role = get_effective_user_role(request.user)
-    if role in [UserRole.ADMIN, UserRole.IT_CENTER]:
+    if user_has_feature_access(request.user, 'manage_employees'):
         return None
     return Response(
         {"error": "У вас нет прав на управление сотрудниками."},
@@ -996,11 +992,11 @@ def ensure_can_manage_employees(request):
 
 
 def ensure_admin_only(request):
-    role = get_effective_user_role(request.user)
-    if role == UserRole.ADMIN:
+    """Guards the PPE product catalogue - configurable per role since 0017."""
+    if user_has_feature_access(request.user, 'manage_ppe_products'):
         return None
     return Response(
-        {"error": "Только администратор имеет доступ."},
+        {"error": "У вас нет прав на управление номенклатурой СИЗ."},
         status=status.HTTP_403_FORBIDDEN,
     )
 
@@ -1023,6 +1019,15 @@ def ensure_can_manage_face_id_control(request):
     )
 
 
+def ensure_can_view_daily_ppe_issued(request):
+    if user_has_feature_access(request.user, 'daily_ppe_issued'):
+        return None
+    return Response(
+        {"error": "У вас нет прав на просмотр выданных СИЗ за день."},
+        status=status.HTTP_403_FORBIDDEN,
+    )
+
+
 def ensure_can_view_dashboard_due_cards(request):
     if user_has_feature_access(request.user, 'dashboard_due_cards'):
         return None
@@ -1032,12 +1037,11 @@ def ensure_can_view_dashboard_due_cards(request):
     )
 
 
-def ensure_can_delete(request):
-    role = get_effective_user_role(request.user)
-    if role in [UserRole.ADMIN, UserRole.IT_CENTER]:
+def ensure_can_delete_employees(request):
+    if user_has_feature_access(request.user, 'dashboard_delete_employee'):
         return None
     return Response(
-        {"error": "Вы не являетесь администратором. У вас нет прав на удаление."},
+        {"error": "У вас нет прав на удаление."},
         status=status.HTTP_403_FORBIDDEN,
     )
 
@@ -1487,8 +1491,7 @@ class SettingsPPEDepartmentRuleDetailApiView(APIView):
 
 
 def ensure_can_manage_exam_norms(request):
-    role = get_effective_user_role(request.user)
-    if role in [UserRole.ADMIN, UserRole.TB_MANAGER, UserRole.WAREHOUSE_MANAGER]:
+    if user_has_feature_access(request.user, 'manage_exam_norms'):
         return None
     return Response(
         {"error": "У вас нет прав на управление нормами экзаменов."},
@@ -4260,6 +4263,10 @@ class DailyIssuedItemsApiView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, *args, **kwargs):
+        permission_error = ensure_can_view_daily_ppe_issued(request)
+        if permission_error:
+            return permission_error
+
         issued_at_raw = str(request.GET.get('issued_at') or request.GET.get('date') or '').strip()
         from_date_raw = str(request.GET.get('from_date') or '').strip()
         to_date_raw = str(request.GET.get('to_date') or '').strip()

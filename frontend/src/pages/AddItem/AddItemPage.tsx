@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { getStoredFeatureAccess, normalizeRole } from '../../utils/pageAccess';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import Breadcrumb from '../../components/Breadcrumbs/Breadcrumb';
 import axioss from '../../api/axios';
@@ -94,9 +95,10 @@ const dataUrlToFile = async (dataUrl: string, filename: string) => {
 const AddItemPage = () => {
   const { slug } = useParams();
   const navigate = useNavigate();
-  const role = localStorage.getItem('role') || 'user';
-  const canAddItem = role === 'admin' || role === 'it_center' || role === 'warehouse_staff';
-  const canEditEmployeeBaseImage = role === 'admin' || role === 'warehouse_staff';
+  const role = normalizeRole(localStorage.getItem('role'));
+  const featureAccess = getStoredFeatureAccess(role);
+  const canAddItem = featureAccess.modify_data;
+  const canEditEmployeeBaseImage = featureAccess.manage_employee_photo;
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);

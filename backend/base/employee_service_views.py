@@ -10,7 +10,7 @@ from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.pagination import PageNumberPagination
 from users.authentication import ExpiringTokenAuthentication as TokenAuthentication
-from users.models import UserRole, get_effective_user_role
+from users.models import UserRole, get_effective_user_role, user_has_feature_access
 
 from .employee_service_client import (
     list_departments,
@@ -505,10 +505,9 @@ class EmployeeServiceBaseImageChangeLogListApiView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE
             )
 
-        role = get_effective_user_role(request.user)
-        if role not in [UserRole.ADMIN, UserRole.WAREHOUSE_MANAGER, UserRole.WAREHOUSE_STAFF]:
+        if not user_has_feature_access(request.user, 'base_image_logs'):
             return Response(
-                {"error": "Only admin, warehouse manager, and warehouse staff can view employee base image change logs"},
+                {"error": "У вас нет прав на просмотр журнала смены фотографий."},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -643,17 +642,15 @@ class EmployeeServiceEmployeeDetailApiView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE
             )
 
-        role = get_effective_user_role(request.user)
-
         if 'base_image' in request.FILES:
-            if role not in [UserRole.ADMIN, UserRole.WAREHOUSE_STAFF]:
+            if not user_has_feature_access(request.user, 'manage_employee_photo'):
                 return Response(
-                    {"error": "Only admin and warehouse staff can update employee base image"},
+                    {"error": "У вас нет прав на смену фотографии сотрудника."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
-        elif role not in [UserRole.ADMIN, UserRole.IT_CENTER, UserRole.WAREHOUSE_STAFF]:
+        elif not user_has_feature_access(request.user, 'modify_data'):
             return Response(
-                {"error": "Not allowed to edit employee data"},
+                {"error": "У вас нет прав на изменение данных сотрудника."},
                 status=status.HTTP_403_FORBIDDEN,
             )
 

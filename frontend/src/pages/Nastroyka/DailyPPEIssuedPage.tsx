@@ -150,7 +150,7 @@ DateInput.displayName = 'DateInput';
 const DailyPPEIssuedPage = () => {
   const navigate = useNavigate();
   const role = useMemo(() => normalizeRole(localStorage.getItem('role')), []);
-  const canSeeDailyPpeIssued = role === 'admin' || role === 'warehouse_manager' || role === 'warehouse_staff';
+  const canSeeDailyPpeIssued = getStoredFeatureAccess(role).daily_ppe_issued;
   const canExportExcel = getStoredFeatureAccess(role).dashboard_export_excel;
 
   const [loading, setLoading] = useState(false);

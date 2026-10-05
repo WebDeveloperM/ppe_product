@@ -5,7 +5,7 @@ import { toast } from 'react-toastify';
 import Breadcrumb from '../../components/Breadcrumbs/Breadcrumb';
 import axioss from '../../api/axios';
 import { resolveEmployeeImageUrl } from '../../utils/urls';
-import { normalizeRole } from '../../utils/pageAccess';
+import { getStoredFeatureAccess, normalizeRole } from '../../utils/pageAccess';
 
 type BaseImageChangeLogEntry = {
   id: number;
@@ -89,7 +89,7 @@ const BaseImageChangeLogPage = () => {
   const navigate = useNavigate();
   const role = useMemo(() => normalizeRole(localStorage.getItem('role')), []);
   const isAdmin = role === 'admin';
-  const canViewPage = role === 'admin' || role === 'warehouse_manager' || role === 'warehouse_staff';
+  const canViewPage = getStoredFeatureAccess(role).base_image_logs;
 
   const [loading, setLoading] = useState(false);
   const [rows, setRows] = useState<BaseImageChangeLogEntry[]>([]);

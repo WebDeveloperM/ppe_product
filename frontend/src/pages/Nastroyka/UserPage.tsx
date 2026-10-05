@@ -4,6 +4,7 @@ import { toast } from 'react-toastify';
 import { useNavigate } from 'react-router-dom';
 import axioss from '../../api/axios';
 import { Button, Modal } from 'flowbite-react';
+import { normalizeRole } from '../../utils/pageAccess';
 
 type EmployeeItem = {
   slug: string;
@@ -44,27 +45,16 @@ type DeleteCandidate = {
   username: string;
 };
 
+type RoleItem = {
+  id: number;
+  code: string;
+  label: string;
+  is_system: boolean;
+  user_count: number;
+};
+
 const USERS_PAGE_SIZE = 50;
 const EMPLOYEE_PAGE_SIZE = 50;
-
-const ROLE_LABELS: Record<string, string> = {
-  user: 'Пользователь',
-  it_center: 'IT Center',
-  warehouse_staff: 'Складской рабочий',
-  warehouse_manager: 'Кладовщик',
-  tb_manager: 'ТБ менеджер',
-  admin: 'Администратор',
-};
-
-const normalizeRole = (rawRole: string | null): string => {
-  const value = String(rawRole || '').trim().toLowerCase();
-  if (value === 'admin' || value === 'админ') return 'admin';
-  if (value === 'it_center' || value === 'it-center' || value === 'it center') return 'it_center';
-  if (value === 'warehouse_manager' || value === 'складской менеджер') return 'warehouse_manager';
-  if (value === 'warehouse_staff' || value === 'складской рабочий') return 'warehouse_staff';
-  if (value === 'tb_manager' || value === 'тб менеджер') return 'tb_manager';
-  return 'user';
-};
 
 const getBackendError = (error: any, fallback: string) => {
   const data = error?.response?.data;
@@ -172,7 +162,16 @@ const UserPage = () => {
   const [generatedCredentials, setGeneratedCredentials] = useState<GeneratedCredentials | null>(null);
   const [deleteCandidate, setDeleteCandidate] = useState<DeleteCandidate | null>(null);
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
+  const [roles, setRoles] = useState<RoleItem[]>([]);
+  const [isRoleModalOpen, setIsRoleModalOpen] = useState(false);
+  const [newRoleLabel, setNewRoleLabel] = useState('');
+  const [isSavingRole, setIsSavingRole] = useState(false);
   const employeeDropdownRef = useRef<HTMLDivElement | null>(null);
+
+  const roleLabels = useMemo(
+    () => roles.reduce<Record<string, string>>((accumulator, item) => ({ ...accumulator, [item.code]: item.label }), {}),
+    [roles],
+  );
 
   const loadUsers = async (page = 1, search = usersSearch) => {
     setLoading(true);
@@ -238,12 +237,22 @@ const UserPage = () => {
     return buildLoginFromEmployee(selectedEmployee);
   }, [selectedEmployee]);
 
+  const loadRoles = async () => {
+    try {
+      const response = await axioss.get('/users/roles/');
+      setRoles(Array.isArray(response.data) ? response.data : []);
+    } catch (error) {
+      toast.error(getBackendError(error, 'Не удалось загрузить роли'));
+    }
+  };
+
   useEffect(() => {
     if (!isAdmin) {
       setLoading(false);
       return;
     }
     loadUsers(1, '');
+    loadRoles();
   }, [isAdmin]);
 
   useEffect(() => {
@@ -297,6 +306,36 @@ const UserPage = () => {
   const openCreateUserModal = () => {
     resetUserForm();
     setIsUserModalOpen(true);
+  };
+
+  const closeRoleModal = () => {
+    setIsRoleModalOpen(false);
+    setNewRoleLabel('');
+  };
+
+  const handleCreateRole = async (event: FormEvent) => {
+    event.preventDefault();
+
+    const label = newRoleLabel.trim();
+    if (!label) {
+      toast.error('Введите название роли');
+      return;
+    }
+
+    setIsSavingRole(true);
+    try {
+      const response = await axioss.post('/users/roles/', { label });
+      const created: RoleItem = response.data;
+      setRoles((previous) => [...previous, created]);
+      // Preselect it so the admin can finish adding the user in one go.
+      setUserRole(created.code);
+      closeRoleModal();
+      toast.success('Роль создана. Права настраиваются в разделе «Доступ к страницам».');
+    } catch (error) {
+      toast.error(getBackendError(error, 'Не удалось создать роль'));
+    } finally {
+      setIsSavingRole(false);
+    }
   };
 
   const handleCreateOrUpdateUser = async (event: FormEvent) => {
@@ -576,7 +615,7 @@ const UserPage = () => {
                           {employee?.tabel_number && <div className="text-xs text-gray-400">Таб. № {employee.tabel_number}</div>}
                         </td>
                         <td className="px-3 py-2 text-gray-500">{displayLogin}</td>
-                        <td className="px-3 py-2">{ROLE_LABELS[item.role] || item.role}</td>
+                        <td className="px-3 py-2">{roleLabels[item.role] || item.role}</td>
                         <td className="px-3 py-2 text-xs text-gray-500">{employee?.position || '—'}</td>
                         <td className="px-3 py-2">
                           {normalizeBoolean(item.face_id_required, true) ? (
@@ -732,18 +771,28 @@ const UserPage = () => {
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div>
                 <label className="mb-1 block text-sm font-medium text-black dark:text-white">Роль</label>
-                <select
-                  value={userRole}
-                  onChange={(event) => setUserRole(event.target.value)}
-                  className="w-full rounded border border-stroke bg-transparent px-3 py-2.5 dark:border-strokedark dark:bg-transparent"
-                >
-                  <option value="user">Пользователь</option>
-                  <option value="it_center">IT Center</option>
-                  <option value="warehouse_staff">Складской рабочий</option>
-                  <option value="warehouse_manager">Кладовщик</option>
-                  <option value="tb_manager">ТБ менеджер</option>
-                  <option value="admin">Администратор</option>
-                </select>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={userRole}
+                    onChange={(event) => setUserRole(event.target.value)}
+                    className="w-full rounded border border-stroke bg-transparent px-3 py-2.5 dark:border-strokedark dark:bg-transparent"
+                  >
+                    {roles.map((item) => (
+                      <option key={item.code} value={item.code}>{item.label}</option>
+                    ))}
+                    {/* The user being edited may hold a role that was since removed. */}
+                    {userRole && !roleLabels[userRole] && <option value={userRole}>{userRole}</option>}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setIsRoleModalOpen(true)}
+                    title="Добавить новую роль"
+                    aria-label="Добавить новую роль"
+                    className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded border border-primary text-2xl leading-none text-primary transition hover:bg-primary hover:text-white"
+                  >
+                    +
+                  </button>
+                </div>
               </div>
               <div className="flex items-end pb-1">
                 <label className="flex cursor-pointer items-center gap-3">
@@ -813,6 +862,36 @@ const UserPage = () => {
           </Button>
           <Button type="submit" form="user-form">
             Сохранить
+          </Button>
+        </Modal.Footer>
+      </Modal>
+
+      <Modal show={isRoleModalOpen} onClose={closeRoleModal} size="md">
+        <Modal.Header>Новая роль</Modal.Header>
+        <Modal.Body>
+          <form id="role-form" onSubmit={handleCreateRole} className="flex flex-col gap-3">
+            <div>
+              <label className="mb-1 block text-sm font-medium text-black dark:text-white">Название</label>
+              <input
+                autoFocus
+                value={newRoleLabel}
+                onChange={(event) => setNewRoleLabel(event.target.value)}
+                placeholder="Например: Бригадир"
+                maxLength={100}
+                className="w-full rounded border border-stroke bg-transparent px-3 py-2.5 dark:border-strokedark dark:bg-transparent"
+              />
+            </div>
+            <div className="rounded border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200">
+              Новая роль создается без прав. Настройте их в разделе «Настройки / Доступ к страницам».
+            </div>
+          </form>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button color="gray" onClick={closeRoleModal}>
+            Отмена
+          </Button>
+          <Button type="submit" form="role-form" disabled={isSavingRole}>
+            {isSavingRole ? 'Создание...' : 'Создать'}
           </Button>
         </Modal.Footer>
       </Modal>

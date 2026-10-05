@@ -11,7 +11,7 @@ from unittest.mock import patch
 from io import BytesIO
 from PIL import Image
 
-from .models import CustomToken, RolePageAccess, UserRole
+from .models import CustomToken, Role, RolePageAccess, UserRole, get_feature_access_for_role, get_page_access_for_role
 
 
 def build_test_image(name='face.jpg'):
@@ -108,17 +108,16 @@ class RolePageAccessSettingsTests(APITestCase):
 				'settings': False,
 			},
 		)
-		self.assertEqual(
-			response.data['feature_access'],
-			{
-				'dashboard_due_cards': False,
-				'dashboard_export_excel': False,
-				'dashboard_delete_employee': False,
-				'employee_ppe_tab': False,
-				'face_id_control': True,
-				'ppe_arrival_intake': True,
-			},
-		)
+		expected_features = {
+			'dashboard_due_cards': False,
+			'dashboard_export_excel': False,
+			'dashboard_delete_employee': False,
+			'employee_ppe_tab': False,
+			'face_id_control': True,
+			'ppe_arrival_intake': True,
+		}
+		for key, expected in expected_features.items():
+			self.assertEqual(response.data['feature_access'][key], expected, key)
 
 	def test_it_center_gets_admin_like_defaults_except_face_id_and_page_access_management(self):
 		it_user = User.objects.create_user(username='it_center_user', password='test12345')
@@ -140,17 +139,22 @@ class RolePageAccessSettingsTests(APITestCase):
 				'settings': True,
 			},
 		)
-		self.assertEqual(
-			response.data['feature_access'],
-			{
-				'dashboard_due_cards': True,
-				'dashboard_export_excel': True,
-				'dashboard_delete_employee': True,
-				'employee_ppe_tab': True,
-				'face_id_control': False,
-				'ppe_arrival_intake': True,
-			},
-		)
+		expected_features = {
+			'dashboard_due_cards': True,
+			'dashboard_export_excel': True,
+			'dashboard_delete_employee': True,
+			'employee_ppe_tab': True,
+			'face_id_control': False,
+			'ppe_arrival_intake': True,
+			# Replaces the role list that used to be hardcoded in base/views.py.
+			'modify_data': True,
+			'manage_employees': True,
+			'manage_ppe_norms': False,
+			'manage_exam_norms': False,
+			'manage_ppe_products': False,
+		}
+		for key, expected in expected_features.items():
+			self.assertEqual(response.data['feature_access'][key], expected, key)
 		self.assertEqual(
 			response.data['permissions'],
 			{
@@ -778,3 +782,157 @@ class SettingsUsersFaceIdRequiredTests(APITestCase):
 		self.assertTrue(bool(response.data['generated_password']))
 		self.assertTrue(User.objects.filter(username='ilxom_igamberdiyev').exists())
 		self.assertTrue(User.objects.get(username='ilxom_igamberdiyev').check_password(response.data['generated_password']))
+
+
+class RoleCatalogueTests(APITestCase):
+	def setUp(self):
+		self.admin = User.objects.create_user(username='role_admin', password='test12345')
+		admin_profile, _ = UserRole.objects.get_or_create(user=self.admin)
+		admin_profile.role = UserRole.ADMIN
+		admin_profile.save(update_fields=['role'])
+
+		self.plain_user = User.objects.create_user(username='role_plain', password='test12345')
+
+	def test_builtin_roles_are_seeded_as_system_roles(self):
+		self.assertEqual(Role.objects.count(), len(UserRole.ROLE_CHOICES))
+		self.assertEqual(Role.objects.filter(is_system=True).count(), len(UserRole.ROLE_CHOICES))
+
+	def test_admin_can_create_role_and_code_is_transliterated(self):
+		self.client.force_authenticate(user=self.admin)
+
+		response = self.client.post('/api/v1/users/roles/', {'label': 'Бригадир'}, format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+		self.assertEqual(response.data['code'], 'brigadir')
+		self.assertFalse(response.data['is_system'])
+		self.assertTrue(Role.objects.filter(code='brigadir', is_system=False).exists())
+
+	def test_created_role_starts_with_no_extra_permissions(self):
+		self.client.force_authenticate(user=self.admin)
+		self.client.post('/api/v1/users/roles/', {'label': 'Бригадир'}, format='json')
+
+		# The permission row is materialised on creation so the role shows up on
+		# the page-access screen straight away, with nothing granted beyond the
+		# read-only baseline.
+		self.assertTrue(RolePageAccess.objects.filter(role='brigadir').exists())
+		features = get_feature_access_for_role('brigadir')
+		for key in [
+			'modify_data', 'manage_employees', 'manage_ppe_norms', 'manage_exam_norms',
+			'manage_ppe_products', 'add_issue_history', 'daily_ppe_issued', 'base_image_logs',
+		]:
+			self.assertFalse(features[key], key)
+		self.assertEqual(get_page_access_for_role('brigadir'), {
+			'dashboard': True,
+			'ppe_arrival': False,
+			'statistics': False,
+			'settings': False,
+		})
+
+	def test_created_role_can_be_granted_permissions_and_assigned_to_a_user(self):
+		self.client.force_authenticate(user=self.admin)
+		self.client.post('/api/v1/users/roles/', {'label': 'Бригадир'}, format='json')
+
+		response = self.client.patch(
+			'/api/v1/users/page-access-settings/',
+			{'role': 'brigadir', 'pages': {'settings': True}, 'features': {'manage_ppe_norms': True}},
+			format='json',
+		)
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		self.assertTrue(response.data['features']['manage_ppe_norms'])
+		self.assertTrue(response.data['pages']['settings'])
+
+		profile, _ = UserRole.objects.get_or_create(user=self.plain_user)
+		profile.role = 'brigadir'
+		profile.save(update_fields=['role'])
+
+		self.client.force_authenticate(user=self.plain_user)
+		me = self.client.get('/api/v1/users/user/')
+		self.assertEqual(me.data['role'], 'brigadir')
+		self.assertTrue(me.data['feature_access']['manage_ppe_norms'])
+		self.assertFalse(me.data['feature_access']['modify_data'])
+
+	def test_non_admin_cannot_create_role(self):
+		self.client.force_authenticate(user=self.plain_user)
+
+		response = self.client.post('/api/v1/users/roles/', {'label': 'Бригадир'}, format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+		self.assertFalse(Role.objects.filter(label='Бригадир').exists())
+
+	def test_duplicate_role_label_is_rejected(self):
+		self.client.force_authenticate(user=self.admin)
+		self.client.post('/api/v1/users/roles/', {'label': 'Бригадир'}, format='json')
+
+		response = self.client.post('/api/v1/users/roles/', {'label': 'бригадир'}, format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+		self.assertEqual(Role.objects.filter(code='brigadir').count(), 1)
+
+	def test_label_without_latin_equivalent_requires_explicit_code(self):
+		self.client.force_authenticate(user=self.admin)
+
+		response = self.client.post('/api/v1/users/roles/', {'label': '!!!'}, format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+	def test_system_role_cannot_be_deleted(self):
+		self.client.force_authenticate(user=self.admin)
+		admin_role = Role.objects.get(code=UserRole.ADMIN)
+
+		response = self.client.delete('/api/v1/users/roles/{}/'.format(admin_role.pk))
+
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+		self.assertTrue(Role.objects.filter(pk=admin_role.pk).exists())
+
+	def test_role_in_use_cannot_be_deleted(self):
+		self.client.force_authenticate(user=self.admin)
+		created = self.client.post('/api/v1/users/roles/', {'label': 'Бригадир'}, format='json')
+		profile, _ = UserRole.objects.get_or_create(user=self.plain_user)
+		profile.role = 'brigadir'
+		profile.save(update_fields=['role'])
+
+		response = self.client.delete('/api/v1/users/roles/{}/'.format(created.data['id']))
+
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+		self.assertTrue(Role.objects.filter(code='brigadir').exists())
+
+	def test_unused_custom_role_is_deleted_with_its_permission_row(self):
+		self.client.force_authenticate(user=self.admin)
+		created = self.client.post('/api/v1/users/roles/', {'label': 'Бригадир'}, format='json')
+
+		response = self.client.delete('/api/v1/users/roles/{}/'.format(created.data['id']))
+
+		self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+		self.assertFalse(Role.objects.filter(code='brigadir').exists())
+		self.assertFalse(RolePageAccess.objects.filter(role='brigadir').exists())
+
+	def test_user_can_be_created_with_a_runtime_role(self):
+		self.client.force_authenticate(user=self.admin)
+		self.client.post('/api/v1/users/roles/', {'label': 'Бригадир'}, format='json')
+
+		with patch('users.views.get_employee_by_slug') as mocked:
+			mocked.return_value = {
+				'slug': 'emp-brigadir',
+				'first_name': 'Ivan',
+				'last_name': 'Petrov',
+				'tabel_number': '9001',
+			}
+			response = self.client.post(
+				'/api/v1/users/settings-users/',
+				{'employee_slug': 'emp-brigadir', 'role': 'brigadir'},
+				format='json',
+			)
+
+		self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+		self.assertEqual(response.data['role'], 'brigadir')
+
+	def test_unknown_role_is_rejected_when_creating_a_user(self):
+		self.client.force_authenticate(user=self.admin)
+
+		response = self.client.post(
+			'/api/v1/users/settings-users/',
+			{'employee_slug': 'emp-x', 'role': 'not_a_role'},
+			format='json',
+		)
+
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)

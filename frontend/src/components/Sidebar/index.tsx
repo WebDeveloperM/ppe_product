@@ -21,15 +21,15 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
   const featureAccess = getStoredFeatureAccess(role);
   const firstAccessibleRoute = getFirstAccessibleRoute(pageAccess) || '/no-access';
   const isAdmin = role === 'admin';
-  const canSeeDailyPpeIssued = role === 'admin' || role === 'warehouse_manager' || role === 'warehouse_staff';
-  const canSeeBaseImageChangeLogs = role === 'admin' || role === 'warehouse_manager' || role === 'warehouse_staff';
+  const canSeeDailyPpeIssued = featureAccess.daily_ppe_issued;
+  const canSeeBaseImageChangeLogs = featureAccess.base_image_logs;
   const canSeeDashboard = pageAccess.dashboard;
   const canSeeSettings = pageAccess.settings;
   const canSeePPEArrival = pageAccess.ppe_arrival;
   const canSeeStatistics = pageAccess.statistics;
-  const canEditBaseSettings = role === 'admin' || role === 'it_center' || role === 'warehouse_staff';
-  const canManagePpeNorms = role === 'admin' || role === 'warehouse_staff';
-  const canManageExamNorms = role === 'admin' || role === 'tb_manager' || role === 'warehouse_manager';
+  const canEditBaseSettings = featureAccess.modify_data;
+  const canManagePpeNorms = featureAccess.manage_ppe_norms;
+  const canManageExamNorms = featureAccess.manage_exam_norms;
   const canManageFaceIdControl = featureAccess.face_id_control;
   const isSettingsRoute = pathname === '/nastroyka' || pathname.startsWith('/nastroyka/');
   const isSizRoute =

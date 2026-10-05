@@ -6,7 +6,8 @@ import axioss from '../../api/axios';
 import { normalizeRole } from '../../utils/pageAccess';
 
 type PageAccessSettingsRow = {
-  role: 'admin' | 'it_center' | 'warehouse_manager' | 'warehouse_staff' | 'tb_manager' | 'user';
+  // A role code from the server-side catalogue, not a closed set.
+  role: string;
   role_label: string;
   pages: {
     dashboard: boolean;
@@ -22,6 +23,15 @@ type PageAccessSettingsRow = {
     employee_ppe_tab: boolean;
     face_id_control: boolean;
     ppe_arrival_intake: boolean;
+    modify_data: boolean;
+    manage_employees: boolean;
+    manage_ppe_norms: boolean;
+    manage_exam_norms: boolean;
+    manage_ppe_products: boolean;
+    add_issue_history: boolean;
+    manage_employee_photo: boolean;
+    daily_ppe_issued: boolean;
+    base_image_logs: boolean;
   };
   is_locked: boolean;
 };
@@ -41,6 +51,15 @@ const FEATURE_LABELS: Array<{ key: keyof PageAccessSettingsRow['features']; labe
   { key: 'employee_ppe_tab', label: 'Средства защиты tab' },
   { key: 'face_id_control', label: 'Face ID настройки' },
   { key: 'ppe_arrival_intake', label: 'Прием поступивших СИЗ на склад' },
+  { key: 'modify_data', label: 'Редактирование данных' },
+  { key: 'manage_employees', label: 'Управление сотрудниками' },
+  { key: 'manage_employee_photo', label: 'Смена фото сотрудника' },
+  { key: 'manage_ppe_norms', label: 'Нормы выдачи по должностям' },
+  { key: 'manage_exam_norms', label: 'Нормы экзамена по должностям' },
+  { key: 'manage_ppe_products', label: 'Номенклатура СИЗ' },
+  { key: 'add_issue_history', label: 'Добавление истории выдачи' },
+  { key: 'daily_ppe_issued', label: 'Выданные СИЗ за день' },
+  { key: 'base_image_logs', label: 'Журнал смены фотографий' },
 ];
 
 const getBackendError = (error: any, fallback: string) => {

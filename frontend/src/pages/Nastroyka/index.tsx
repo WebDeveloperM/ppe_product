@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import { useNavigate } from 'react-router-dom';
 import axioss from '../../api/axios';
-import { getStoredFeatureAccess, getStoredPageAccess } from '../../utils/pageAccess';
+import { getStoredFeatureAccess, getStoredPageAccess, normalizeRole } from '../../utils/pageAccess';
 
 type Department = {
   id: number;
@@ -60,16 +60,6 @@ type Employee = {
   tabel_number: string;
   position: string;
   requires_face_id_checkout: boolean;
-};
-
-const normalizeRole = (rawRole: string | null): 'admin' | 'it_center' | 'warehouse_manager' | 'warehouse_staff' | 'tb_manager' | 'user' => {
-  const value = String(rawRole || '').trim().toLowerCase();
-  if (value === 'admin' || value === 'админ') return 'admin';
-  if (value === 'it_center' || value === 'it-center' || value === 'it center') return 'it_center';
-  if (value === 'warehouse_manager' || value === 'складской менеджер') return 'warehouse_manager';
-  if (value === 'warehouse_staff' || value === 'складской рабочий') return 'warehouse_staff';
-  if (value === 'tb_manager' || value === 'тб менеджер') return 'tb_manager';
-  return 'user';
 };
 
 const getBackendError = (error: any, fallback: string) => {
@@ -174,8 +164,8 @@ const NastroykaPage = () => {
   const featureAccess = useMemo(() => getStoredFeatureAccess(role), [role]);
   const canManageSettings = pageAccess.settings;
   const isAdmin = role === 'admin';
-  const canEditBaseSettings = role === 'admin' || role === 'it_center' || role === 'warehouse_staff';
-  const canManagePpeNorms = role === 'admin' || role === 'warehouse_staff';
+  const canEditBaseSettings = getStoredFeatureAccess(role).modify_data;
+  const canManagePpeNorms = getStoredFeatureAccess(role).manage_ppe_norms;
   const canManageFaceIdControl = featureAccess.face_id_control;
 
   const [loading, setLoading] = useState(true);
@@ -240,7 +230,7 @@ const NastroykaPage = () => {
       setLoading(false);
       return;
     }
-    if (isAdmin || role === 'it_center' || role === 'warehouse_staff') {
+    if (canEditBaseSettings) {
       loadSettings();
     } else {
       setLoading(false);

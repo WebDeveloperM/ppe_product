@@ -4,13 +4,14 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 from django.contrib.auth.forms import UserChangeForm, UserCreationForm
 
-from .models import UserRole
+from .models import Role, UserRole, get_role_choices
 
 User = get_user_model()
 
 
 class UserWithRoleCreationForm(UserCreationForm):
-	role = forms.ChoiceField(choices=UserRole.ROLE_CHOICES, required=True, initial=UserRole.USER)
+	# Callable so the admin picks up roles added at runtime without a reload.
+	role = forms.ChoiceField(choices=get_role_choices, required=True, initial=UserRole.USER)
 	base_avatar = forms.ImageField(required=False)
 
 	class Meta(UserCreationForm.Meta):
@@ -32,7 +33,7 @@ class UserWithRoleCreationForm(UserCreationForm):
 
 
 class UserWithRoleChangeForm(UserChangeForm):
-	role = forms.ChoiceField(choices=UserRole.ROLE_CHOICES, required=True)
+	role = forms.ChoiceField(choices=get_role_choices, required=True)
 	base_avatar = forms.ImageField(required=False)
 
 	class Meta(UserChangeForm.Meta):
@@ -103,3 +104,18 @@ class UserRoleAdmin(admin.ModelAdmin):
 	list_display = ('user', 'role')
 	list_filter = ('role',)
 	search_fields = ('user__username',)
+
+
+@admin.register(Role)
+class RoleAdmin(admin.ModelAdmin):
+	list_display = ('code', 'label', 'is_system', 'sort_order')
+	list_filter = ('is_system',)
+	search_fields = ('code', 'label')
+	ordering = ('sort_order', 'label')
+
+	def get_readonly_fields(self, request, obj=None):
+		# The code is the key every permission row and UserRole points at.
+		return ('code', 'is_system') if obj else ('is_system',)
+
+	def has_delete_permission(self, request, obj=None):
+		return not (obj and obj.is_system)

@@ -29,6 +29,30 @@ class CustomToken(Token):
         return now() > session_deadline
 
 
+class Role(models.Model):
+    """Admin-editable catalogue of roles.
+
+    The six built-in roles are seeded as is_system=True by migration 0017 and
+    stay referenced by name from the UserRole.* constants below, so they can be
+    renamed but never deleted. Everything a role is actually allowed to do lives
+    in RolePageAccess, which is why a role created at runtime needs no code
+    change to become useful.
+    """
+    code = models.CharField(max_length=32, unique=True, verbose_name='Код роли')
+    label = models.CharField(max_length=100, verbose_name='Название')
+    is_system = models.BooleanField(default=False, verbose_name='Системная роль')
+    sort_order = models.PositiveIntegerField(default=100, verbose_name='Порядок сортировки')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Роль'
+        verbose_name_plural = 'Роли'
+        ordering = ['sort_order', 'label']
+
+    def __str__(self):
+        return f'{self.label} ({self.code})'
+
+
 class UserRole(models.Model):
     ADMIN = 'admin'
     IT_CENTER = 'it_center'
@@ -37,6 +61,7 @@ class UserRole(models.Model):
     TB_MANAGER = 'tb_manager'
     USER = 'user'
 
+    # Seed data for the Role table and the fallback used before it is populated.
     ROLE_CHOICES = (
         (ADMIN, 'Админ'),
         (IT_CENTER, 'IT Center'),
@@ -47,13 +72,47 @@ class UserRole(models.Model):
     )
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='role_profile')
-    role = models.CharField(max_length=32, choices=ROLE_CHOICES, default=USER)
+    role = models.CharField(max_length=32, default=USER)
     base_avatar = models.ImageField(upload_to='user_avatars/', null=True, blank=True, verbose_name='Базовый аватар')
     employee_slug = models.CharField(max_length=255, null=True, blank=True, verbose_name='Slug сотрудника из employee_service')
     face_id_required = models.BooleanField(default=True, verbose_name='Требуется Face ID при входе')
 
     def __str__(self):
         return f"{self.user.username}: {self.role}"
+
+    def get_role_display(self):
+        """Replaces the accessor Django generated while `role` had `choices`.
+
+        Reads the label from the Role catalogue so roles added at runtime show
+        their name too, and falls back to the raw code for anything unknown.
+        """
+        return get_role_labels().get(normalize_role_code(self.role), self.role)
+
+
+def normalize_role_code(value):
+    return str(value or '').strip().lower()
+
+
+def get_role_choices():
+    """(code, label) pairs for forms and serializers.
+
+    Falls back to the built-ins while the Role table does not exist yet (initial
+    migrate) or has not been seeded, so importing this module never depends on
+    database state.
+    """
+    try:
+        rows = list(Role.objects.values_list('code', 'label'))
+    except Exception:
+        rows = []
+    return tuple(rows) if rows else UserRole.ROLE_CHOICES
+
+
+def get_valid_role_codes():
+    return {code for code, _ in get_role_choices()}
+
+
+def get_role_labels():
+    return dict(get_role_choices())
 
 
 def get_effective_user_role(user):
@@ -68,11 +127,13 @@ def get_effective_user_role(user):
         return UserRole.USER
 
     profile = UserRole.objects.filter(user_id=user_id).only('role').first()
-    if profile and profile.role in {choice[0] for choice in UserRole.ROLE_CHOICES}:
-        return profile.role
+    if profile is None:
+        profile, _ = UserRole.objects.get_or_create(user_id=user_id)
 
-    profile, _ = UserRole.objects.get_or_create(user_id=user_id)
-    return profile.role if profile.role in {choice[0] for choice in UserRole.ROLE_CHOICES} else UserRole.USER
+    # Role codes are validated where they get assigned, so the stored value is
+    # trusted here - re-checking it against the catalogue would add a query to
+    # the hottest path in the API.
+    return normalize_role_code(profile.role) or UserRole.USER
 
 
 ROLE_PAGE_ACCESS_FIELD_MAP = {
@@ -90,119 +151,103 @@ ROLE_FEATURE_ACCESS_FIELD_MAP = {
     'employee_ppe_tab': 'can_view_employee_ppe_tab',
     'face_id_control': 'can_manage_face_id_control',
     'ppe_arrival_intake': 'can_submit_ppe_arrival',
+    'modify_data': 'can_modify_data',
+    'manage_employees': 'can_manage_employees',
+    'manage_ppe_norms': 'can_manage_ppe_norms',
+    'manage_exam_norms': 'can_manage_exam_norms',
+    'manage_ppe_products': 'can_manage_ppe_products',
+    'add_issue_history': 'can_add_issue_history',
+    'manage_employee_photo': 'can_manage_employee_photo',
+    'daily_ppe_issued': 'can_view_daily_ppe_issued',
+    'base_image_logs': 'can_view_base_image_logs',
+}
+
+# Baseline every role starts from - also what a role created at runtime gets
+# until an admin opens the page-access settings and grants it more.
+DEFAULT_PAGE_ACCESS = {
+    'dashboard': True,
+    'ppe_arrival': False,
+    'statistics': False,
+    'settings': False,
+}
+
+DEFAULT_FEATURE_ACCESS = {
+    'dashboard_due_cards': True,
+    'dashboard_exam_cards': False,
+    'dashboard_export_excel': True,
+    'dashboard_delete_employee': False,
+    'employee_ppe_tab': True,
+    'face_id_control': False,
+    'ppe_arrival_intake': False,
+    'modify_data': False,
+    'manage_employees': False,
+    'manage_ppe_norms': False,
+    'manage_exam_norms': False,
+    'manage_ppe_products': False,
+    'add_issue_history': False,
+    'manage_employee_photo': False,
+    'daily_ppe_issued': False,
+    'base_image_logs': False,
+}
+
+# Per-role deltas on top of the baselines above. Only the built-in roles appear
+# here; anything else (including roles added at runtime) uses the baseline.
+BUILTIN_PAGE_ACCESS_OVERRIDES = {
+    UserRole.ADMIN: {'ppe_arrival': True, 'statistics': True, 'settings': True},
+    UserRole.IT_CENTER: {'ppe_arrival': True, 'statistics': True, 'settings': True},
+    UserRole.WAREHOUSE_MANAGER: {'ppe_arrival': True, 'statistics': True, 'settings': True},
+    UserRole.WAREHOUSE_STAFF: {'ppe_arrival': True, 'statistics': True, 'settings': True},
+    UserRole.TB_MANAGER: {'settings': True},
+}
+
+BUILTIN_FEATURE_ACCESS_OVERRIDES = {
+    UserRole.ADMIN: {key: True for key in DEFAULT_FEATURE_ACCESS},
+    UserRole.IT_CENTER: {
+        'dashboard_delete_employee': True,
+        'ppe_arrival_intake': True,
+        'modify_data': True,
+        'manage_employees': True,
+    },
+    UserRole.WAREHOUSE_MANAGER: {
+        'dashboard_exam_cards': True,
+        'face_id_control': True,
+        'manage_exam_norms': True,
+        'daily_ppe_issued': True,
+        'base_image_logs': True,
+    },
+    UserRole.WAREHOUSE_STAFF: {
+        'ppe_arrival_intake': True,
+        'modify_data': True,
+        'manage_ppe_norms': True,
+        'add_issue_history': True,
+        'manage_employee_photo': True,
+        'daily_ppe_issued': True,
+        'base_image_logs': True,
+    },
+    UserRole.TB_MANAGER: {
+        'dashboard_due_cards': False,
+        'dashboard_exam_cards': True,
+        'manage_exam_norms': True,
+    },
 }
 
 
 def get_default_page_access(role):
-    normalized_role = str(role or UserRole.USER).strip().lower()
-
-    defaults = {
-        'dashboard': True,
-        'ppe_arrival': False,
-        'statistics': False,
-        'settings': False,
-    }
-
-    if normalized_role in [UserRole.ADMIN, UserRole.IT_CENTER]:
-        return {
-            'dashboard': True,
-            'ppe_arrival': True,
-            'statistics': True,
-            'settings': True,
-        }
-
-    if normalized_role in [UserRole.WAREHOUSE_MANAGER, UserRole.WAREHOUSE_STAFF]:
-        return {
-            'dashboard': True,
-            'ppe_arrival': True,
-            'statistics': True,
-            'settings': True,
-        }
-
-    if normalized_role == UserRole.TB_MANAGER:
-        return {
-            'dashboard': True,
-            'ppe_arrival': False,
-            'statistics': False,
-            'settings': True,
-        }
-
-    return defaults
+    normalized_role = normalize_role_code(role) or UserRole.USER
+    access = dict(DEFAULT_PAGE_ACCESS)
+    access.update(BUILTIN_PAGE_ACCESS_OVERRIDES.get(normalized_role, {}))
+    return access
 
 
 def get_default_feature_access(role):
-    normalized_role = str(role or UserRole.USER).strip().lower()
-
-    defaults = {
-        'dashboard_due_cards': True,
-        'dashboard_exam_cards': False,
-        'dashboard_export_excel': True,
-        'dashboard_delete_employee': False,
-        'employee_ppe_tab': True,
-        'face_id_control': False,
-        'ppe_arrival_intake': False,
-    }
-
-    if normalized_role == UserRole.ADMIN:
-        return {
-            'dashboard_due_cards': True,
-            'dashboard_exam_cards': True,
-            'dashboard_export_excel': True,
-            'dashboard_delete_employee': True,
-            'employee_ppe_tab': True,
-            'face_id_control': True,
-            'ppe_arrival_intake': True,
-        }
-
-    if normalized_role == UserRole.IT_CENTER:
-        return {
-            'dashboard_due_cards': True,
-            'dashboard_exam_cards': False,
-            'dashboard_export_excel': True,
-            'dashboard_delete_employee': True,
-            'employee_ppe_tab': True,
-            'face_id_control': False,
-            'ppe_arrival_intake': True,
-        }
-
-    if normalized_role == UserRole.WAREHOUSE_MANAGER:
-        return {
-            'dashboard_due_cards': True,
-            'dashboard_exam_cards': True,
-            'dashboard_export_excel': True,
-            'dashboard_delete_employee': False,
-            'employee_ppe_tab': True,
-            'face_id_control': True,
-            'ppe_arrival_intake': False,
-        }
-
-    if normalized_role == UserRole.WAREHOUSE_STAFF:
-        return {
-            'dashboard_due_cards': True,
-            'dashboard_exam_cards': False,
-            'dashboard_export_excel': True,
-            'dashboard_delete_employee': False,
-            'employee_ppe_tab': True,
-            'face_id_control': False,
-            'ppe_arrival_intake': True,
-        }
-
-    if normalized_role == UserRole.TB_MANAGER:
-        return {
-            'dashboard_due_cards': False,
-            'dashboard_exam_cards': True,
-            'dashboard_export_excel': True,
-            'dashboard_delete_employee': False,
-            'employee_ppe_tab': True,
-            'face_id_control': False,
-            'ppe_arrival_intake': False,
-        }
-
-    return defaults
+    normalized_role = normalize_role_code(role) or UserRole.USER
+    access = dict(DEFAULT_FEATURE_ACCESS)
+    access.update(BUILTIN_FEATURE_ACCESS_OVERRIDES.get(normalized_role, {}))
+    return access
 
 
 class RolePageAccess(models.Model):
-    role = models.CharField(max_length=32, choices=UserRole.ROLE_CHOICES, unique=True)
+    role = models.CharField(max_length=32, unique=True)
     can_view_dashboard = models.BooleanField(default=True)
     can_view_ppe_arrival = models.BooleanField(default=False)
     can_view_statistics = models.BooleanField(default=False)
@@ -216,6 +261,15 @@ class RolePageAccess(models.Model):
     can_view_employee_ppe_tab = models.BooleanField(default=True)
     can_manage_face_id_control = models.BooleanField(default=False)
     can_submit_ppe_arrival = models.BooleanField(default=False)
+    can_modify_data = models.BooleanField(default=False)
+    can_manage_employees = models.BooleanField(default=False)
+    can_manage_ppe_norms = models.BooleanField(default=False)
+    can_manage_exam_norms = models.BooleanField(default=False)
+    can_manage_ppe_products = models.BooleanField(default=False)
+    can_add_issue_history = models.BooleanField(default=False)
+    can_manage_employee_photo = models.BooleanField(default=False)
+    can_view_daily_ppe_issued = models.BooleanField(default=False)
+    can_view_base_image_logs = models.BooleanField(default=False)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -228,7 +282,7 @@ class RolePageAccess(models.Model):
 
 
 def get_role_page_access_instance(role):
-    normalized_role = str(role or UserRole.USER).strip().lower()
+    normalized_role = normalize_role_code(role) or UserRole.USER
     defaults = get_default_page_access(normalized_role)
     feature_defaults = get_default_feature_access(normalized_role)
     db_defaults = {
@@ -286,6 +340,3 @@ def user_has_feature_access(user, feature_key):
     role = get_effective_user_role(user)
     access = get_feature_access_for_role(role)
     return bool(access.get(feature_key, False))
-
-
-

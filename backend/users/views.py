@@ -2,6 +2,7 @@ from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from django.db import transaction
+from django.db.models import Max
 from django.core.files.base import ContentFile
 from django.shortcuts import get_object_or_404
 from django.utils.text import slugify
@@ -26,10 +27,15 @@ from .models import (
     CustomToken,
     ROLE_FEATURE_ACCESS_FIELD_MAP,
     ROLE_PAGE_ACCESS_FIELD_MAP,
+    Role,
     get_effective_user_role,
     get_feature_access_for_role,
     get_page_access_for_role,
+    get_role_labels,
     get_role_page_access_instance,
+    get_valid_role_codes,
+    RolePageAccess,
+    normalize_role_code,
     UserRole,
 )
 
@@ -51,6 +57,7 @@ def build_login_response(user):
         token.save(update_fields=['expires_at'])
 
     role = get_effective_user_role(user)
+    feature_access = get_feature_access_for_role(role)
     return {
         'token': token.key,
         'expires_at': token.expires_at,
@@ -59,12 +66,15 @@ def build_login_response(user):
         'username': user.username,
         'role': role,
         'page_access': get_page_access_for_role(role),
-        'feature_access': get_feature_access_for_role(role),
+        'feature_access': feature_access,
         'permissions': {
-            'can_edit': role in [UserRole.ADMIN, UserRole.IT_CENTER, UserRole.WAREHOUSE_STAFF],
-            'can_delete': role in [UserRole.ADMIN, UserRole.IT_CENTER],
-            'view_only': role in [UserRole.USER, UserRole.WAREHOUSE_MANAGER],
-            'can_manage_employees': role in [UserRole.ADMIN, UserRole.IT_CENTER],
+            'can_edit': feature_access['modify_data'],
+            'can_delete': feature_access['dashboard_delete_employee'],
+            'view_only': not feature_access['modify_data'],
+            'can_manage_employees': feature_access['manage_employees'],
+            # Managing users, roles and page access stays tied to the admin role
+            # itself - a configurable flag here would let a custom role grant
+            # itself every other permission.
             'can_manage_page_access': role == UserRole.ADMIN,
         },
     }
@@ -922,18 +932,139 @@ def serialize_settings_user(user, request=None, employee_data=None):
     }
 
 
-def serialize_role_page_access(role):
-    role_key = str(role).strip().lower()
+def serialize_role_page_access(role, role_labels=None):
+    role_key = normalize_role_code(role)
     page_access = get_page_access_for_role(role_key)
     feature_access = get_feature_access_for_role(role_key)
-    role_labels = dict(UserRole.ROLE_CHOICES)
+    labels = get_role_labels() if role_labels is None else role_labels
     return {
         "role": role_key,
-        "role_label": role_labels.get(role_key, role_key),
+        "role_label": labels.get(role_key, role_key),
         "pages": page_access,
         "features": feature_access,
         "is_locked": role_key == UserRole.ADMIN,
     }
+
+
+ROLE_CODE_PATTERN = re.compile(r'^[a-z][a-z0-9_]*$')
+
+
+def serialize_role(role, user_counts=None):
+    counts = user_counts or {}
+    return {
+        "id": role.id,
+        "code": role.code,
+        "label": role.label,
+        "is_system": bool(role.is_system),
+        "user_count": int(counts.get(role.code, 0)),
+    }
+
+
+def build_role_code(label, explicit_code=''):
+    code = normalize_role_code(explicit_code) or normalize_username_piece(label)
+    if not code:
+        raise ValueError('Не удалось сформировать код роли. Укажите его латиницей.')
+    if len(code) > 32:
+        code = code[:32].rstrip('_')
+    if not ROLE_CODE_PATTERN.match(code):
+        raise ValueError('Код роли должен начинаться с латинской буквы и содержать только латиницу, цифры и «_».')
+    if Role.objects.filter(code=code).exists():
+        raise ValueError(f'Роль с кодом «{code}» уже существует.')
+    return code
+
+
+class RoleListCreateAPIView(APIView):
+    """Catalogue of roles behind the role picker and the page-access screen.
+
+    Reading is open to any signed-in user because the frontend needs role labels
+    to render; creating and changing roles is admin-only.
+    """
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    @staticmethod
+    def get(request, *args, **kwargs):
+        roles = list(Role.objects.all())
+        user_counts = {}
+        for role_code in UserRole.objects.values_list('role', flat=True):
+            normalized = normalize_role_code(role_code)
+            user_counts[normalized] = user_counts.get(normalized, 0) + 1
+        return Response([serialize_role(role, user_counts) for role in roles], status=status.HTTP_200_OK)
+
+    @staticmethod
+    def post(request, *args, **kwargs):
+        permission_error = ensure_admin(request)
+        if permission_error:
+            return permission_error
+
+        label = str(request.data.get('label', '')).strip()
+        if not label:
+            return Response({"error": "Введите название роли."}, status=status.HTTP_400_BAD_REQUEST)
+        if len(label) > 100:
+            return Response({"error": "Название роли не должно превышать 100 символов."}, status=status.HTTP_400_BAD_REQUEST)
+        if Role.objects.filter(label__iexact=label).exists():
+            return Response({"error": f"Роль «{label}» уже существует."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            code = build_role_code(label, request.data.get('code', ''))
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        max_sort_order = Role.objects.aggregate(value=Max('sort_order'))['value'] or 0
+        role = Role.objects.create(code=code, label=label, is_system=False, sort_order=max_sort_order + 10)
+
+        # Materialise the permission row straight away so the new role shows up
+        # on the page-access screen with the restrictive defaults already saved.
+        get_role_page_access_instance(role.code)
+
+        return Response(serialize_role(role), status=status.HTTP_201_CREATED)
+
+
+class RoleDetailAPIView(APIView):
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    @staticmethod
+    def patch(request, pk, *args, **kwargs):
+        permission_error = ensure_admin(request)
+        if permission_error:
+            return permission_error
+
+        role = get_object_or_404(Role, pk=pk)
+        label = str(request.data.get('label', '')).strip()
+        if not label:
+            return Response({"error": "Введите название роли."}, status=status.HTTP_400_BAD_REQUEST)
+        if len(label) > 100:
+            return Response({"error": "Название роли не должно превышать 100 символов."}, status=status.HTTP_400_BAD_REQUEST)
+        if Role.objects.filter(label__iexact=label).exclude(pk=role.pk).exists():
+            return Response({"error": f"Роль «{label}» уже существует."}, status=status.HTTP_400_BAD_REQUEST)
+
+        # The code is what every permission check and stored UserRole row keys
+        # off, so only the display label can change after creation.
+        role.label = label
+        role.save(update_fields=['label'])
+        return Response(serialize_role(role), status=status.HTTP_200_OK)
+
+    @staticmethod
+    def delete(request, pk, *args, **kwargs):
+        permission_error = ensure_admin(request)
+        if permission_error:
+            return permission_error
+
+        role = get_object_or_404(Role, pk=pk)
+        if role.is_system:
+            return Response({"error": "Системную роль удалить нельзя."}, status=status.HTTP_400_BAD_REQUEST)
+
+        assigned_count = UserRole.objects.filter(role=role.code).count()
+        if assigned_count:
+            return Response(
+                {"error": f"Роль назначена пользователям ({assigned_count}). Сначала переведите их на другую роль."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        RolePageAccess.objects.filter(role=role.code).delete()
+        role.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class SettingsUsersListCreateAPIView(APIView):
@@ -984,13 +1115,13 @@ class SettingsUsersListCreateAPIView(APIView):
             return permission_error
 
         employee_slug = str(request.data.get('employee_slug', '')).strip()
-        role = str(request.data.get('role', UserRole.USER)).strip().lower()
+        role = normalize_role_code(request.data.get('role', UserRole.USER))
         face_id_required = parse_boolean_flag(request.data.get('face_id_required'), default=True)
 
         if not employee_slug:
             return Response({"error": "Выберите сотрудника."}, status=status.HTTP_400_BAD_REQUEST)
 
-        if role not in [UserRole.ADMIN, UserRole.IT_CENTER, UserRole.WAREHOUSE_MANAGER, UserRole.WAREHOUSE_STAFF, UserRole.TB_MANAGER, UserRole.USER]:
+        if role not in get_valid_role_codes():
             return Response({"error": "Недопустимая роль."}, status=status.HTTP_400_BAD_REQUEST)
         if role == UserRole.ADMIN and not request.user.is_superuser:
             return Response({"error": "Только суперпользователь может создать администратора."}, status=status.HTTP_403_FORBIDDEN)
@@ -1048,9 +1179,10 @@ class RolePageAccessSettingsAPIView(APIView):
         if permission_error:
             return permission_error
 
+        role_labels = get_role_labels()
         role_entries = [
-            serialize_role_page_access(role_value)
-            for role_value, _ in UserRole.ROLE_CHOICES
+            serialize_role_page_access(role_value, role_labels=role_labels)
+            for role_value in role_labels
         ]
         return Response(role_entries, status=status.HTTP_200_OK)
 
@@ -1060,11 +1192,11 @@ class RolePageAccessSettingsAPIView(APIView):
         if permission_error:
             return permission_error
 
-        role = str(request.data.get('role', '')).strip().lower()
+        role = normalize_role_code(request.data.get('role', ''))
         pages = request.data.get('pages') or {}
         features = request.data.get('features') or {}
 
-        if role not in [choice[0] for choice in UserRole.ROLE_CHOICES]:
+        if role not in get_valid_role_codes():
             return Response({"error": "Недопустимая роль."}, status=status.HTTP_400_BAD_REQUEST)
 
         if role == UserRole.ADMIN:
@@ -1137,7 +1269,7 @@ class SettingsUsersDetailAPIView(APIView):
             user.set_password(validated_password)
 
         if role:
-            if role not in [UserRole.ADMIN, UserRole.IT_CENTER, UserRole.WAREHOUSE_MANAGER, UserRole.WAREHOUSE_STAFF, UserRole.TB_MANAGER, UserRole.USER]:
+            if role not in get_valid_role_codes():
                 return Response({"error": "Недопустимая роль."}, status=status.HTTP_400_BAD_REQUEST)
             if role == UserRole.ADMIN and not request.user.is_superuser:
                 return Response({"error": "Только суперпользователь может назначить роль администратора."}, status=status.HTTP_403_FORBIDDEN)

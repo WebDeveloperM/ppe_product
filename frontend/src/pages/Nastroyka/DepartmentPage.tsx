@@ -1,4 +1,5 @@
 import Breadcrumb from '../../components/Breadcrumbs/Breadcrumb';
+import { getStoredFeatureAccess, normalizeRole } from '../../utils/pageAccess';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import { useNavigate } from 'react-router-dom';
@@ -8,16 +9,6 @@ type Department = {
   id: number;
   name: string;
   boss_fullName: string;
-};
-
-const normalizeRole = (rawRole: string | null): 'admin' | 'it_center' | 'warehouse_manager' | 'warehouse_staff' | 'tb_manager' | 'user' => {
-  const value = String(rawRole || '').trim().toLowerCase();
-  if (value === 'admin' || value === 'админ') return 'admin';
-  if (value === 'it_center' || value === 'it-center' || value === 'it center') return 'it_center';
-  if (value === 'warehouse_manager' || value === 'складской менеджер') return 'warehouse_manager';
-  if (value === 'warehouse_staff' || value === 'складской рабочий') return 'warehouse_staff';
-  if (value === 'tb_manager' || value === 'тб менеджер') return 'tb_manager';
-  return 'user';
 };
 
 const getBackendError = (error: any, fallback: string) => {
@@ -35,7 +26,7 @@ const getBackendError = (error: any, fallback: string) => {
 const DepartmentPage = () => {
   const navigate = useNavigate();
   const role = useMemo(() => normalizeRole(localStorage.getItem('role')), []);
-  const canEditBaseSettings = role === 'admin' || role === 'it_center' || role === 'warehouse_staff';
+  const canEditBaseSettings = getStoredFeatureAccess(role).modify_data;
   const isAdmin = role === 'admin';
 
   const [loading, setLoading] = useState(true);
