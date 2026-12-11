@@ -131,7 +131,7 @@ if (-not $HostIp) {
 }
 
 if (-not $HostIp) {
-    $HostIp = "192.168.101.6"
+    $HostIp = "192.168.2.75"
 }
 
 $usedMkcert = $false

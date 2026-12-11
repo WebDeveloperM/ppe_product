@@ -1404,7 +1404,7 @@ class EmployeeServiceMediaProxyTests(APITestCase):
 	@patch('base.employee_service_views.settings')
 	def test_media_proxy_falls_back_to_public_origin_when_internal_media_is_unavailable(self, settings_mock, requests_get_mock):
 		settings_mock.EMPLOYEE_SERVICE_BASE_URL = 'http://employee-service:8010'
-		settings_mock.EMPLOYEE_SERVICE_PUBLIC_URL = 'https://192.168.101.6:5001'
+		settings_mock.EMPLOYEE_SERVICE_PUBLIC_URL = 'https://192.168.2.75:5001'
 		settings_mock.EMPLOYEE_SERVICE_TIMEOUT = 15
 
 		public_response = type('Response', (), {
@@ -1425,7 +1425,7 @@ class EmployeeServiceMediaProxyTests(APITestCase):
 		self.assertEqual(response['Cache-Control'], 'max-age=60')
 		self.assertEqual(requests_get_mock.call_count, 2)
 		self.assertEqual(requests_get_mock.call_args_list[0].args[0], 'http://employee-service:8010/media/employee_base_images/photo.jpg')
-		self.assertEqual(requests_get_mock.call_args_list[1].args[0], 'https://192.168.101.6:5001/media/employee_base_images/photo.jpg')
+		self.assertEqual(requests_get_mock.call_args_list[1].args[0], 'https://192.168.2.75:5001/media/employee_base_images/photo.jpg')
 
 
 class PpeWhitelistDefaultTests(APITestCase):

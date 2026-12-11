@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import axios from 'axios';
 import { DataTable } from 'primereact/datatable';
 import { Column } from 'primereact/column';
 import { InputText } from 'primereact/inputtext';
@@ -98,6 +99,10 @@ export default function ComputerTable({
     const [userSearch, setUserSearch] = useState('');
     const [debouncedUserSearch] = useDebounce(userSearch, 300);
     const [positionSearch, setPositionSearch] = useState('');
+    // Text filters hit the server only after typing pauses, not on every keystroke.
+    const [debouncedTabelNumberSearch] = useDebounce(tabelNumberSearch, 300);
+    const [debouncedSectionSearch] = useDebounce(sectionSearch, 300);
+    const [debouncedPositionSearch] = useDebounce(positionSearch, 300);
     const [issuedAtSearch, setIssuedAtSearch] = useState<Date | null>(null);
     const [changeDateSearch, setChangeDateSearch] = useState<Date | null>(null);
     const [changeUserSearch, setChangeUserSearch] = useState('');
@@ -224,18 +229,27 @@ export default function ComputerTable({
     });
 
     useEffect(() => {
-        if (isFiltered) {
-            if (checkedComputer && checkedComputer.length > 0) {
-                setTotalCount(checkedComputer.length);
-            } else {
-                setTotalCount(0);
-            }
-            setLoading(false);
-            return;
-        }
+        if (!isFiltered) return;
+        setTotalCount(checkedComputer?.length ?? 0);
+        setLoading(false);
+    }, [isFiltered, checkedComputer]);
+
+    // Server-paginated list. It must not depend on `checkedComputer` (only used in
+    // filtered mode): a new empty array from the parent used to trigger a second,
+    // identical /all-items/ request on every page open.
+    useEffect(() => {
+        if (isFiltered) return;
+
+        const controller = new AbortController();
         setLoading(true);
-        const params = buildQueryParams(debouncedSearch, debouncedUserSearch);
-        axioss.get(`${BASE_URL}/all-items/?${params}`)
+        const params = buildQueryParams({
+            search: debouncedSearch,
+            user: debouncedUserSearch,
+            section: debouncedSectionSearch,
+            tabelNumber: debouncedTabelNumberSearch,
+            position: debouncedPositionSearch,
+        });
+        axioss.get(`${BASE_URL}/all-items/?${params}`, { signal: controller.signal })
             .then(res => {
                 if (res.data.results && res.data.results.length > 0) {
                     const sorted = sortByDepartment(res.data.results);
@@ -250,26 +264,41 @@ export default function ComputerTable({
                     setTotalCount(0);
                 }
             })
-            .catch(err => console.error(err))
-            .finally(() => setLoading(false));
+            .catch(err => {
+                if (!axios.isCancel(err)) console.error(err);
+            })
+            .finally(() => {
+                // A newer request has taken over; let it control the spinner.
+                if (!controller.signal.aborted) setLoading(false);
+            });
+
+        // Cancel the outdated request so a slow old response cannot overwrite newer results.
+        return () => controller.abort();
     }, [
         isFiltered,
         first,
         rows,
         debouncedSearch,
-        checkedComputer,
         deleteCompData,
         selectedDepartmentId,
-        sectionSearch,
-        tabelNumberSearch,
+        debouncedSectionSearch,
+        debouncedTabelNumberSearch,
         debouncedUserSearch,
-        positionSearch,
+        debouncedPositionSearch,
         issuedAtSearch,
         changeDateSearch,
         changeUserSearch,
     ]);
 
-    const buildQueryParams = (search: string, userValue: string) => {
+    type QueryFilterValues = {
+        search: string;
+        user: string;
+        section: string;
+        tabelNumber: string;
+        position: string;
+    };
+
+    const buildQueryParams = ({ search, user: userValue, section, tabelNumber, position }: QueryFilterValues) => {
         const params = new URLSearchParams();
 
         if (selectedDepartmentId) {
@@ -279,20 +308,20 @@ export default function ComputerTable({
             }
         }
 
-        if (sectionSearch.trim()) {
-            params.append('section', sectionSearch.trim());
+        if (section.trim()) {
+            params.append('section', section.trim());
         }
 
-        if (tabelNumberSearch.trim()) {
-            params.append('tabel_number', tabelNumberSearch.trim());
+        if (tabelNumber.trim()) {
+            params.append('tabel_number', tabelNumber.trim());
         }
 
         if (userValue.trim()) {
             params.append('user', userValue.trim());
         }
 
-        if (positionSearch.trim()) {
-            params.append('position', positionSearch.trim());
+        if (position.trim()) {
+            params.append('position', position.trim());
         }
 
         if (issuedAtSearch) {
@@ -424,7 +453,13 @@ export default function ComputerTable({
             const filename = isFiltered ? 'filter_items' : 'all_items';
 
             if (!isFiltered) {
-                const params = new URLSearchParams(buildQueryParams(searchText.trim(), userSearch.trim()));
+                const params = new URLSearchParams(buildQueryParams({
+                    search: searchText.trim(),
+                    user: userSearch.trim(),
+                    section: sectionSearch,
+                    tabelNumber: tabelNumberSearch,
+                    position: positionSearch,
+                }));
                 params.delete('page');
                 params.delete('page_size');
 

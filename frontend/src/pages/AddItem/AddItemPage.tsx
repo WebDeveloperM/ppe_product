@@ -22,6 +22,9 @@ type PpeOption = {
   size?: string;
   last_issued_at?: string | null;
   next_due_date?: string | null;
+  issue_group?: string | null;
+  next_due_source_product_id?: number | null;
+  next_due_source_product_name?: string | null;
   default_size?: string | null;
   size_type?: 'shoe' | 'headdress' | 'clothe' | null;
   default_size_remaining?: number | null;
@@ -206,6 +209,14 @@ const AddItemPage = () => {
           .filter((id) => {
             const option = (payload.ppe_products ?? []).find((entry) => Number(entry.id) === id);
             return option ? option.can_issue !== false : false;
+          })
+          .filter((id, index, ids) => {
+            // Keep one product per issue group (the backend rejects two of the same group).
+            const group = (payload.ppe_products ?? []).find((entry) => Number(entry.id) === id)?.issue_group;
+            if (!group) return true;
+            return ids.findIndex(
+              (otherId) => (payload.ppe_products ?? []).find((entry) => Number(entry.id) === otherId)?.issue_group === group,
+            ) === index;
           });
 
         if (preselected.length > 0) {
@@ -872,7 +883,19 @@ const AddItemPage = () => {
         });
         return prev.filter((x) => x !== id);
       }
-      return [...prev, id];
+      // Only one product per issue group (e.g. ИТР / рабочий variants) can be issued.
+      const group = ppeOptions.find((option) => option.id === id)?.issue_group;
+      const replacedIds = group
+        ? prev.filter((x) => x !== id && ppeOptions.find((option) => option.id === x)?.issue_group === group)
+        : [];
+      if (replacedIds.length > 0) {
+        setPpeQuantities((q) => {
+          const next = { ...q };
+          replacedIds.forEach((x) => delete next[x]);
+          return next;
+        });
+      }
+      return [...prev.filter((x) => !replacedIds.includes(x)), id];
     });
   };
 
@@ -1221,6 +1244,12 @@ const AddItemPage = () => {
                                     {item.next_due_date || 'не получил'}
                                   </span>
                                 </div>
+                                {item.next_due_source_product_name && (
+                                  <div className="text-gray-500">
+                                    По выдаче: {item.next_due_source_product_name}
+                                    {item.last_issued_at ? ` (${item.last_issued_at})` : ''}
+                                  </div>
+                                )}
                               </div>
 
                               {item.can_issue === false && null}

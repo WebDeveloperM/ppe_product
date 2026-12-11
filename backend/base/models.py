@@ -174,14 +174,34 @@ class PPEProduct(models.Model):
         default=TARGET_GENDER_ALL,
         verbose_name='Для кого',
     )
+    issue_group = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        db_index=True,
+        verbose_name='Группа выдачи',
+        help_text=(
+            "СИЗ с одинаковой группой взаимозаменяемы: следующая выдача любого из них "
+            "считается от последней выдачи любого СИЗ этой группы."
+        ),
+    )
     is_active = models.BooleanField(default=True)
 
     class Meta:
         verbose_name = 'Средство индивидуальной защиты'
         verbose_name_plural = 'Средства индивидуальной защиты'
 
+    def save(self, *args, **kwargs):
+        self.issue_group = ' '.join(str(self.issue_group or '').split())
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return self.name
+
+
+def normalize_ppe_issue_group(value):
+    """Comparison key for ``PPEProduct.issue_group`` ('' = product is not grouped)."""
+    return ' '.join(str(value or '').strip().lower().split())
 
 
 def normalize_employee_position(value):

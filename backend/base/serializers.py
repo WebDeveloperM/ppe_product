@@ -59,7 +59,7 @@ class SettingsSectionSerializer(serializers.ModelSerializer):
 class PPEProductSerializer(serializers.ModelSerializer):
     class Meta:
         model = PPEProduct
-        fields = ["id", "name", "renewal_months", "low_stock_threshold", "max_issue_quantity", "type_product", "target_gender", "is_active"]
+        fields = ["id", "name", "renewal_months", "low_stock_threshold", "max_issue_quantity", "type_product", "target_gender", "issue_group", "is_active"]
 
     def validate_max_issue_quantity(self, value):
         if value is None or int(value) < 1:
@@ -331,9 +331,10 @@ class ItemSerializer(serializers.ModelSerializer):
         return build_employee_snapshot(payload)
 
     def get_history_date(self, obj):
-        annotated_history_date = getattr(obj, 'latest_history_date', None)
-        if annotated_history_date is not None:
-            return annotated_history_date
+        # When the queryset was annotated (annotate_latest_item_history), trust the
+        # annotation even if it is None instead of querying history for every row.
+        if hasattr(obj, 'latest_history_date'):
+            return obj.latest_history_date
 
         rec = (
             obj.history
@@ -343,9 +344,8 @@ class ItemSerializer(serializers.ModelSerializer):
         return rec.history_date if rec else None
 
     def get_history_user(self, obj):
-        annotated_history_user = getattr(obj, 'latest_history_user', None)
-        if annotated_history_user:
-            return annotated_history_user
+        if hasattr(obj, 'latest_history_user'):
+            return obj.latest_history_user
 
         rec = (
             obj.history
@@ -390,28 +390,37 @@ class ItemSerializer(serializers.ModelSerializer):
         except (TypeError, ValueError):
             return None
 
+    def _get_position_rule_lookup(self):
+        """{(department_service_id or None, position_key, ppeproduct_id): renewal_months},
+        loaded once per serialization (shared through the context) instead of up to four
+        queries per product per row. Rows are read in the model's default ordering and
+        the first one per key is kept, matching what .filter(...).first() returned."""
+        context = self.context
+        lookup = context.get('_position_rule_lookup') if isinstance(context, dict) else None
+        if lookup is None:
+            lookup = {}
+            for department_service_id, position_key, ppeproduct_id, renewal_months in (
+                PositionPPERenewalRule.objects
+                .values_list('department_service_id', 'position_key', 'ppeproduct_id', 'renewal_months')
+            ):
+                lookup.setdefault((department_service_id, position_key, ppeproduct_id), int(renewal_months or 0))
+            if isinstance(context, dict):
+                context['_position_rule_lookup'] = lookup
+        return lookup
+
     def _get_effective_renewal_months(self, product, item_obj):
         department_service_id = self._get_department_service_id(item_obj)
         position_key = self._get_position_key(item_obj)
         if position_key:
+            lookup = self._get_position_rule_lookup()
             if department_service_id is not None:
-                rule = (
-                    PositionPPERenewalRule.objects
-                    .filter(department_service_id=department_service_id, position_key=position_key, ppeproduct_id=product.id)
-                    .only('renewal_months')
-                    .first()
-                )
-                if rule:
-                    return int(rule.renewal_months or 0)
+                months = lookup.get((department_service_id, position_key, product.id))
+                if months is not None:
+                    return months
 
-            rule = (
-                PositionPPERenewalRule.objects
-                .filter(department_service_id__isnull=True, position_key=position_key, ppeproduct_id=product.id)
-                .only('renewal_months')
-                .first()
-            )
-            if rule:
-                return int(rule.renewal_months or 0)
+            months = lookup.get((None, position_key, product.id))
+            if months is not None:
+                return months
 
         return int(product.renewal_months or 0)
 
@@ -458,13 +467,19 @@ class ItemSerializer(serializers.ModelSerializer):
         if not obj.employee_id:
             return []
 
-        issues = (
-            Item.objects
-            .filter(employee_service_id=obj.employee_id, is_deleted=False)
-            .select_related('issued_by')
-            .prefetch_related('ppeproduct')
-            .order_by('-issued_at', '-id')
-        )
+        # Callers serializing many rows can preload every employee's issues in one query
+        # (see build_employee_table_rows) instead of one query per row.
+        prefetched_issues = self.context.get('issues_by_employee')
+        if prefetched_issues is not None:
+            issues = prefetched_issues.get(obj.employee_id, [])
+        else:
+            issues = (
+                Item.objects
+                .filter(employee_service_id=obj.employee_id, is_deleted=False)
+                .select_related('issued_by')
+                .prefetch_related('ppeproduct')
+                .order_by('-issued_at', '-id')
+            )
 
         rows = []
         request = self.context.get('request')
@@ -487,7 +502,11 @@ class ItemSerializer(serializers.ModelSerializer):
             qr_scan_url = None
             qr_token = None
             if pending_qs is not None:
-                pending_obj = pending_qs.filter(status=PendingItemIssue.STATUS_CONFIRMED).order_by('-confirmed_at').first()
+                confirmed_pending = getattr(issue, '_confirmed_pending', None)
+                if confirmed_pending is not None:
+                    pending_obj = confirmed_pending[0] if confirmed_pending else None
+                else:
+                    pending_obj = pending_qs.filter(status=PendingItemIssue.STATUS_CONFIRMED).order_by('-confirmed_at').first()
                 if pending_obj:
                     qr_token = str(pending_obj.qr_token)
                     qr_frontend_path = pending_obj.get_qr_frontend_path()

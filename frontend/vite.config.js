@@ -28,7 +28,7 @@ const readSharedEnv = () => {
 };
 
 const sharedEnv = readSharedEnv();
-const publicBaseUrl = String(sharedEnv.PUBLIC_BASE_URL || 'https://192.168.101.6').trim().replace(/\/+$/, '');
+const publicBaseUrl = String(sharedEnv.PUBLIC_BASE_URL || 'https://192.168.2.75').trim().replace(/\/+$/, '');
 const backendPort = String(sharedEnv.BACKEND_PORT || '8050').trim();
 const backendTarget = `${publicBaseUrl}:${backendPort}`;
 

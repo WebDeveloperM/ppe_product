@@ -14,6 +14,7 @@ type PPEProduct = {
   max_issue_quantity: number;
   type_product: 'Комплект' | 'Пара' | 'ШТ' | '';
   target_gender: 'ALL' | 'M' | 'F';
+  issue_group?: string;
   is_active: boolean;
 };
 
@@ -53,8 +54,15 @@ const ProductPage = () => {
   const [productMaxQuantity, setProductMaxQuantity] = useState<string>('1');
   const [productType, setProductType] = useState<'Комплект' | 'Пара' | 'ШТ'>('ШТ');
   const [productGender, setProductGender] = useState<'ALL' | 'M' | 'F'>('ALL');
+  const [productIssueGroup, setProductIssueGroup] = useState('');
   const [editingProductId, setEditingProductId] = useState<number | null>(null);
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
+
+  const issueGroupOptions = useMemo(
+    () => Array.from(new Set<string>(products.map((item) => (item.issue_group || '').trim()).filter(Boolean)))
+      .sort((left, right) => left.localeCompare(right, 'ru')),
+    [products],
+  );
 
   const resetProductForm = () => {
     setEditingProductId(null);
@@ -64,6 +72,7 @@ const ProductPage = () => {
     setProductMaxQuantity('1');
     setProductType('ШТ');
     setProductGender('ALL');
+    setProductIssueGroup('');
   };
 
   const closeProductModal = () => {
@@ -113,6 +122,7 @@ const ProductPage = () => {
           max_issue_quantity: Math.max(1, Number(productMaxQuantity || 1)),
           type_product: productType,
           target_gender: productGender,
+          issue_group: productIssueGroup.trim(),
           is_active: currentProduct?.is_active ?? true,
         });
         const updatedProduct = response.data as PPEProduct;
@@ -128,6 +138,7 @@ const ProductPage = () => {
           max_issue_quantity: Math.max(1, Number(productMaxQuantity || 1)),
           type_product: productType,
           target_gender: productGender,
+          issue_group: productIssueGroup.trim(),
           is_active: true,
         });
         const createdProduct = response.data as PPEProduct;
@@ -148,6 +159,7 @@ const ProductPage = () => {
     setProductMaxQuantity(String(item.max_issue_quantity ?? 1));
     setProductType((item.type_product || 'ШТ') as 'Комплект' | 'Пара' | 'ШТ');
     setProductGender((item.target_gender || 'ALL') as 'ALL' | 'M' | 'F');
+    setProductIssueGroup(item.issue_group || '');
     setIsProductModalOpen(true);
   };
 
@@ -234,6 +246,7 @@ const ProductPage = () => {
                     <th className="px-3 py-2 text-left font-semibold">Срок (мес.)</th>
                     <th className="px-3 py-2 text-left font-semibold">Порог</th>
                     <th className="px-3 py-2 text-left font-semibold">Макс. за выдачу</th>
+                    <th className="px-3 py-2 text-left font-semibold">Группа выдачи</th>
                     {isAdmin && <th className="px-3 py-2 text-left font-semibold">Действия</th>}
                   </tr>
                 </thead>
@@ -246,6 +259,7 @@ const ProductPage = () => {
                       <td className="px-3 py-2">{item.renewal_months}</td>
                       <td className="px-3 py-2">{item.low_stock_threshold}</td>
                       <td className="px-3 py-2">{item.max_issue_quantity ?? 1}</td>
+                      <td className="px-3 py-2">{item.issue_group || '—'}</td>
                       {isAdmin && (
                         <td className="px-3 py-2">
                           <div className="flex items-center gap-2">
@@ -336,6 +350,24 @@ const ProductPage = () => {
                 />
               </label>
             </div>
+            <label className="flex flex-col gap-1 text-xs text-slate-500 dark:text-slate-400">
+              Группа выдачи (взаимозаменяемые СИЗ)
+              <input
+                value={productIssueGroup}
+                onChange={(e) => setProductIssueGroup(e.target.value)}
+                list="ppe-issue-groups"
+                placeholder="Например: Мужской костюм с брюками"
+                className="w-full rounded border border-stroke bg-transparent px-3 py-2 text-sm text-slate-700 dark:border-strokedark dark:bg-transparent dark:text-slate-200"
+              />
+              <datalist id="ppe-issue-groups">
+                {issueGroupOptions.map((group) => (
+                  <option key={group} value={group} />
+                ))}
+              </datalist>
+              <span>
+                СИЗ с одинаковой группой выдаются по одному сроку: следующая выдача считается от последней выдачи любого из них. Оставьте пустым, если СИЗ не входит в группу.
+              </span>
+            </label>
           </form>
         </Modal.Body>
         <Modal.Footer>

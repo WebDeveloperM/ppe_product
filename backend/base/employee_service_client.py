@@ -1,12 +1,32 @@
+from http.cookiejar import DefaultCookiePolicy
 from io import BytesIO
 import logging
 import json as json_lib
+import threading
 
 import requests
+from requests.adapters import HTTPAdapter
 from django.conf import settings
 
 
 logger = logging.getLogger(__name__)
+
+_session_local = threading.local()
+
+
+def _get_session() -> requests.Session:
+    """Per-thread keep-alive session: reuses TCP/TLS connections to employee_service
+    instead of doing a new handshake on every call. Cookies are never stored, so
+    requests made on behalf of different users cannot leak state into each other."""
+    session = getattr(_session_local, 'session', None)
+    if session is None:
+        session = requests.Session()
+        session.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
+        adapter = HTTPAdapter(pool_connections=4, pool_maxsize=8)
+        session.mount('http://', adapter)
+        session.mount('https://', adapter)
+        _session_local.session = session
+    return session
 
 
 class EmployeeServiceClientError(Exception):
@@ -45,7 +65,7 @@ def _request(method: str, path: str, *, data=None, json=None, files=None, params
 
     url = f'{_get_base_url()}{path}'
     try:
-        response = requests.request(
+        response = _get_session().request(
             method=method,
             url=url,
             headers=_build_headers(extra_headers),
@@ -263,7 +283,7 @@ def download_employee_image(image_url):
         image_url = f'{base_url}/{image_url}'
 
     try:
-        response = requests.get(
+        response = _get_session().get(
             image_url,
             headers=_build_headers(),
             timeout=_get_timeout(),

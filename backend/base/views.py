@@ -585,28 +585,27 @@ def fetch_employee_by_external_id_safe(employee_id):
     return apply_local_face_id_override(build_employee_snapshot(payload)) if payload else None
 
 
+def _apply_face_id_overrides_to_map(employees_by_key):
+    keys = list(employees_by_key.keys())
+    return dict(zip(keys, apply_local_face_id_overrides_bulk([employees_by_key[key] for key in keys])))
+
+
 def fetch_employees_map_by_ids(employee_ids):
-    values = [str(value).strip() for value in employee_ids if str(value).strip()]
+    values = list(dict.fromkeys(str(value).strip() for value in employee_ids if str(value).strip()))
     if not values:
         return {}
     try:
-        return {
-            key: apply_local_face_id_override(build_employee_snapshot(value))
-            for key, value in get_employees_by_external_ids(values).items()
-        }
+        return _apply_face_id_overrides_to_map(get_employees_by_external_ids(values))
     except EmployeeServiceClientError:
         return {}
 
 
 def fetch_employees_map_by_slugs(slugs):
-    values = [str(value).strip() for value in slugs if str(value).strip()]
+    values = list(dict.fromkeys(str(value).strip() for value in slugs if str(value).strip()))
     if not values:
         return {}
     try:
-        return {
-            key: apply_local_face_id_override(build_employee_snapshot(value))
-            for key, value in get_employees_by_slugs(values, source_system=None).items()
-        }
+        return _apply_face_id_overrides_to_map(get_employees_by_slugs(values, source_system=None))
     except EmployeeServiceClientError:
         return {}
 
@@ -668,13 +667,30 @@ def list_employees_bootstrapped(*, search=None, tabel_number=None, department_id
 
 
 def attach_employee_snapshots(items):
-    employee_map = fetch_employees_map_by_ids([item.employee_service_id for item in items])
-    employee_slug_map = fetch_employees_map_by_slugs([item.employee_slug for item in items])
-    for item in items:
+    """Attach the live employee payload to each item (lookup order: by employee id,
+    then by slug, then the snapshot stored on the item). Slugs are requested only for
+    items the id lookup did not resolve."""
+    item_list = list(items)
+    if not item_list:
+        return items
+
+    employee_map = fetch_employees_map_by_ids([item.employee_service_id for item in item_list])
+
+    unresolved = [item for item in item_list if str(item.employee_service_id) not in employee_map]
+    employee_slug_map = fetch_employees_map_by_slugs([item.employee_slug for item in unresolved])
+
+    fallback_items = [
+        item for item in unresolved
+        if str(item.employee_slug or '').strip() not in employee_slug_map
+    ]
+    fallback_payloads = apply_local_face_id_overrides_bulk([item.employee_snapshot for item in fallback_items])
+    fallback_by_item = {id(item): payload for item, payload in zip(fallback_items, fallback_payloads)}
+
+    for item in item_list:
         payload = (
             employee_map.get(str(item.employee_service_id))
             or employee_slug_map.get(str(item.employee_slug or '').strip())
-            or apply_local_face_id_override(build_employee_snapshot(item.employee_snapshot))
+            or fallback_by_item.get(id(item))
         )
         item._employee_snapshot_override = payload
     return items
@@ -772,16 +788,32 @@ def get_employee_items_queryset(employee_payload):
     return Item.objects.none()
 
 
-def get_latest_item_per_product(employee_payload):
-    """Map ``product_id -> latest Item`` (with ppe_quantities/issued_at) for the employee."""
+def get_latest_item_per_product(employee_payload, product_ids=None):
+    """Map ``product_id -> latest Item`` (with ppe_quantities/issued_at) for the employee.
+
+    ``product_ids`` limits the lookup to those products (inactive ones included);
+    by default every active product is considered."""
+    return get_latest_items_for_products(get_employee_items_queryset(employee_payload), product_ids)
+
+
+def get_latest_items_for_products(items_queryset, product_ids=None):
+    if product_ids is None:
+        items_queryset = items_queryset.filter(ppeproduct__is_active=True)
+    else:
+        product_ids = {int(product_id) for product_id in product_ids if product_id}
+        if not product_ids:
+            return {}
+        items_queryset = items_queryset.filter(ppeproduct__in=product_ids)
+
     pairs = (
-        get_employee_items_queryset(employee_payload)
-        .filter(ppeproduct__is_active=True)
+        items_queryset
         .values_list('ppeproduct', 'id')
         .order_by('ppeproduct', '-issued_at', '-id')
     )
     latest_item_id_by_product = {}
     for product_id, item_id in pairs:
+        if product_ids is not None and product_id not in product_ids:
+            continue
         if product_id and product_id not in latest_item_id_by_product:
             latest_item_id_by_product[product_id] = item_id
 
@@ -798,6 +830,72 @@ def get_latest_item_per_product(employee_payload):
         for product_id, item_id in latest_item_id_by_product.items()
         if item_id in items_by_id
     }
+
+
+def load_ppe_issue_groups(products):
+    """For each product: ids of every product sharing its ``issue_group`` (itself
+    included), plus ``{id: PPEProduct}`` for all of them. Ungrouped -> ``[own id]``."""
+    product_list = list(products)
+    products_by_id = {product.id: product for product in product_list}
+    group_keys = {normalize_ppe_issue_group(product.issue_group) for product in product_list} - {''}
+
+    member_ids_by_group = {}
+    if group_keys:
+        for member in PPEProduct.objects.exclude(issue_group='').order_by('id'):
+            group_key = normalize_ppe_issue_group(member.issue_group)
+            if group_key in group_keys:
+                member_ids_by_group.setdefault(group_key, []).append(member.id)
+                products_by_id.setdefault(member.id, member)
+
+    members_by_product = {}
+    for product in product_list:
+        group_key = normalize_ppe_issue_group(product.issue_group)
+        member_ids = list(member_ids_by_group.get(group_key, [])) if group_key else []
+        if product.id not in member_ids:
+            member_ids.append(product.id)
+        members_by_product[product.id] = member_ids
+    return members_by_product, products_by_id
+
+
+def resolve_ppe_last_issue(product, own_renewal_months, member_ids, latest_item_by_product,
+                           products_by_id, employee_payload):
+    """Latest issue of ``product`` or of any interchangeable product of its group.
+
+    Returns ``(source_product, item, renewal_months, quantity)`` for that issue, where
+    ``renewal_months``/``quantity`` belong to the product actually issued, or ``None``
+    when nothing from the group was issued yet."""
+    best = None
+    for member_id in member_ids:
+        item = latest_item_by_product.get(member_id)
+        if item is None or not item.issued_at:
+            continue
+        rank = (item.issued_at, item.id, member_id == product.id)
+        if best is None or rank > best[0]:
+            best = (rank, member_id, item)
+    if best is None:
+        return None
+
+    _, member_id, item = best
+    source_product = product if member_id == product.id else products_by_id.get(member_id)
+    if source_product is None:
+        return None
+    if source_product.id == product.id:
+        renewal_months = int(own_renewal_months or 0)
+    else:
+        renewal_months = get_effective_product_renewal_months(source_product, employee_payload)
+    quantity = item.quantity_for(source_product.id, source_product.max_issue_quantity)
+    return source_product, item, renewal_months, quantity
+
+
+def find_ppe_issue_group_conflicts(products):
+    """Names of selected products that share an issue group, e.g.
+    ``[['Костюм (ИТР)', 'Костюм (рабочий)']]`` — only one per group may be issued."""
+    names_by_group = {}
+    for product in products:
+        group_key = normalize_ppe_issue_group(product.issue_group)
+        if group_key:
+            names_by_group.setdefault(group_key, []).append(product.name)
+    return [names for names in names_by_group.values() if len(names) > 1]
 
 
 def format_local_date_value(value):
@@ -856,11 +954,15 @@ def get_size_label_for_product(product_obj):
 
 
 def build_employee_ppe_products_payload(employee_payload):
-    ppe_products = filter_ppe_products_for_employee_gender(
+    ppe_products = list(filter_ppe_products_for_employee_gender(
         PPEProduct.objects.filter(is_active=True).order_by('name'),
         employee_payload,
+    ))
+    members_by_product, group_products_by_id = load_ppe_issue_groups(ppe_products)
+    latest_item_by_product = get_latest_item_per_product(
+        employee_payload,
+        product_ids={member_id for member_ids in members_by_product.values() for member_id in member_ids},
     )
-    latest_item_by_product = get_latest_item_per_product(employee_payload)
 
     now_dt = timezone.now()
     ppe_products_payload = []
@@ -872,13 +974,24 @@ def build_employee_ppe_products_payload(employee_payload):
             continue
 
         renewal_months = int(rule.renewal_months or 0)
-        last_item = latest_item_by_product.get(product.id)
-        last_issue_dt = last_item.issued_at if last_item else None
-        last_issue_quantity = (
-            last_item.quantity_for(product.id, product.max_issue_quantity) if last_item else 1
+        # Interchangeable products (same issue_group) share one timeline: the latest
+        # issue of any of them decides when this product may be issued again.
+        last_issue = resolve_ppe_last_issue(
+            product,
+            renewal_months,
+            members_by_product.get(product.id, [product.id]),
+            latest_item_by_product,
+            group_products_by_id,
+            employee_payload,
         )
+        if last_issue is not None:
+            source_product, last_item, source_renewal_months, last_issue_quantity = last_issue
+            last_issue_dt = last_item.issued_at
+        else:
+            source_product, source_renewal_months, last_issue_quantity = None, renewal_months, 1
+            last_issue_dt = None
         # If the employee took N units last time, the next entitlement is N periods away.
-        effective_months = renewal_months * last_issue_quantity
+        effective_months = source_renewal_months * last_issue_quantity
         next_due_dt = (
             add_calendar_months(last_issue_dt, effective_months - 1)
             if effective_months > 0 and last_issue_dt
@@ -928,6 +1041,14 @@ def build_employee_ppe_products_payload(employee_payload):
             'not_due_message': not_due_message,
             'last_issued_at': format_local_date_value(last_issue_dt),
             'next_due_date': format_local_date_value(next_due_dt),
+            'issue_group': normalize_ppe_issue_group(product.issue_group) or None,
+            # Set when the date comes from another product of the same group.
+            'next_due_source_product_id': (
+                source_product.id if source_product is not None and source_product.id != product.id else None
+            ),
+            'next_due_source_product_name': (
+                source_product.name if source_product is not None and source_product.id != product.id else None
+            ),
             'default_size': default_size,
             'size_type': get_size_label_for_product(product),
             'default_size_remaining': default_size_remaining,
@@ -1758,6 +1879,86 @@ def apply_local_face_id_override(employee_payload: dict):
     overridden = dict(employee_data)
     overridden['requires_face_id_checkout'] = bool(override_value)
     return overridden
+
+
+def apply_local_face_id_overrides_bulk(employee_payloads):
+    """Same result as calling apply_local_face_id_override() for every payload,
+    but with two queries in total instead of up to six per employee."""
+    snapshots = [build_employee_snapshot(payload) for payload in employee_payloads]
+    if not snapshots:
+        return []
+
+    lookups = [_get_employee_face_id_lookup(snapshot)[1:] for snapshot in snapshots]
+    slugs = {slug for slug, _, _ in lookups if slug}
+    service_ids = {service_id for _, service_id, _ in lookups if service_id is not None}
+    tabel_numbers = {tabel for _, _, tabel in lookups if tabel}
+    if not (slugs or service_ids or tabel_numbers):
+        return snapshots
+
+    override_filter = Q()
+    employee_filter = Q()
+    if slugs:
+        override_filter |= Q(employee_slug__in=slugs)
+        employee_filter |= Q(slug__in=slugs)
+    if service_ids:
+        override_filter |= Q(employee_service_id__in=service_ids)
+        employee_filter |= Q(pk__in=service_ids)
+    if tabel_numbers:
+        override_filter |= Q(tabel_number__in=tabel_numbers)
+        employee_filter |= Q(tabel_number__in=tabel_numbers)
+
+    override_by_slug, override_by_service_id, override_by_tabel = {}, {}, {}
+    # Iterating in the model's default ordering + setdefault keeps the same row
+    # that .filter(...).first() would have returned.
+    for override in EmployeeFaceIdOverride.objects.filter(override_filter).only(
+        'employee_slug', 'employee_service_id', 'tabel_number', 'requires_face_id_checkout'
+    ):
+        value = bool(override.requires_face_id_checkout)
+        if override.employee_slug:
+            override_by_slug.setdefault(override.employee_slug, value)
+        if override.employee_service_id is not None:
+            override_by_service_id.setdefault(override.employee_service_id, value)
+        if override.tabel_number:
+            override_by_tabel.setdefault(override.tabel_number, value)
+
+    employee_by_slug, employee_by_tabel, employee_by_pk = {}, {}, {}
+    for employee in (
+        Employee.objects.filter(is_deleted=False).filter(employee_filter)
+        .only('id', 'slug', 'tabel_number', 'requires_face_id_checkout')
+        .order_by('pk')
+    ):
+        value = bool(employee.requires_face_id_checkout)
+        if employee.slug:
+            employee_by_slug.setdefault(employee.slug, value)
+        if employee.tabel_number:
+            employee_by_tabel.setdefault(employee.tabel_number, value)
+        employee_by_pk.setdefault(employee.pk, value)
+
+    def resolve(slug, service_id, tabel):
+        if slug and slug in override_by_slug:
+            return override_by_slug[slug]
+        if service_id is not None and service_id in override_by_service_id:
+            return override_by_service_id[service_id]
+        if tabel and tabel in override_by_tabel:
+            return override_by_tabel[tabel]
+        if slug and slug in employee_by_slug:
+            return employee_by_slug[slug]
+        if tabel and tabel in employee_by_tabel:
+            return employee_by_tabel[tabel]
+        if service_id is not None and service_id in employee_by_pk:
+            return employee_by_pk[service_id]
+        return None
+
+    results = []
+    for snapshot, (slug, service_id, tabel) in zip(snapshots, lookups):
+        override_value = resolve(slug, service_id, tabel)
+        if override_value is None:
+            results.append(snapshot)
+        else:
+            overridden = dict(snapshot)
+            overridden['requires_face_id_checkout'] = override_value
+            results.append(overridden)
+    return results
 
 
 def update_local_face_id_exemption(employee_payload: dict, requires_face_id_checkout: bool):
@@ -3032,49 +3233,104 @@ def get_overdue_product_latest_item_ids(product_id: int | None = None):
         return result_ids
 
 
-def build_employee_table_rows(employee_queryset, include_issue_history=False):
-    employees = [build_employee_snapshot(employee) for employee in employee_queryset]
+def annotate_latest_item_history(queryset):
+    """Adds latest_history_date / latest_history_user so ItemSerializer does not run
+    two history queries per row."""
+    latest_item_history = (
+        Item.history.model.objects
+        .filter(id=OuterRef('pk'))
+        .order_by('-history_date', '-history_id')
+    )
+    return queryset.annotate(
+        latest_history_date=Subquery(latest_item_history.values('history_date')[:1]),
+        latest_history_user=Subquery(latest_item_history.values('history_user__username')[:1]),
+    )
+
+
+def load_issue_history_by_employee(employee_service_ids):
+    """{employee_service_id: [Item, ...]} newest first, with everything
+    ItemSerializer.get_issue_history() needs already loaded."""
+    issues_by_employee = {employee_id: [] for employee_id in employee_service_ids if employee_id is not None}
+    if not issues_by_employee:
+        return issues_by_employee
+
+    confirmed_pending_prefetch = Prefetch(
+        'pending_source',
+        queryset=PendingItemIssue.objects.filter(
+            status=PendingItemIssue.STATUS_CONFIRMED
+        ).order_by('-confirmed_at'),
+        to_attr='_confirmed_pending',
+    )
+    issues = (
+        Item.objects
+        .filter(employee_service_id__in=list(issues_by_employee.keys()), is_deleted=False)
+        .select_related('issued_by')
+        .prefetch_related('ppeproduct', confirmed_pending_prefetch)
+        .order_by('-issued_at', '-id')
+    )
+    for issue in issues:
+        issues_by_employee[issue.employee_service_id].append(issue)
+    return issues_by_employee
+
+
+_TABLE_ROW_EXTRA_KEYS = ('latest_item_id', 'history_date', 'history_user')
+
+
+def build_employee_table_rows(employee_queryset, include_issue_history=False, latest_items_by_id=None):
+    """One table row per employee: the serialized latest Item if the employee has one,
+    otherwise an employee-only row.
+
+    latest_items_by_id: optional {item_id: Item} already loaded by the caller (ideally
+    via annotate_latest_item_history + prefetch 'ppeproduct'); avoids loading them again."""
+    employees = []
+    for employee in employee_queryset:
+        # build_employee_snapshot() keeps only employee fields, so the table-specific keys
+        # the caller put on the row (latest_item_id, history_*) are kept separately.
+        extras = {key: employee.get(key) for key in _TABLE_ROW_EXTRA_KEYS} if isinstance(employee, dict) else {}
+        employees.append((build_employee_snapshot(employee), extras))
     if not employees:
         return []
 
-    latest_item_ids = [
-        employee.get('latest_item_id')
-        for employee in employees
-        if employee.get('latest_item_id')
-    ]
+    latest_item_ids = list(dict.fromkeys(
+        extras['latest_item_id'] for _, extras in employees if extras.get('latest_item_id')
+    ))
 
-    latest_items = (
-        Item.objects
-        .filter(id__in=latest_item_ids, is_deleted=False)
-        .select_related('issued_by')
-        .prefetch_related('ppeproduct')
-    )
-    attach_employee_snapshots(latest_items)
+    if latest_items_by_id is None:
+        latest_items = list(
+            annotate_latest_item_history(
+                Item.objects.filter(id__in=latest_item_ids, is_deleted=False)
+            )
+            .select_related('issued_by')
+            .prefetch_related('ppeproduct')
+        ) if latest_item_ids else []
+    else:
+        latest_items = [latest_items_by_id[item_id] for item_id in latest_item_ids if item_id in latest_items_by_id]
     latest_item_map = {item.id: item for item in latest_items}
 
-    employee_only_ids = [
-        str(employee.get('id'))
-        for employee in employees
-        if not employee.get('latest_item_id') or employee.get('latest_item_id') not in latest_item_map
-    ]
-    employee_only_map = {
-        str(employee_data.get('id')): employee_data
-        for employee_data in employees
-        if str(employee_data.get('id')) in employee_only_ids
-    }
+    # Each row already holds the live employee payload of its latest item, so use it
+    # instead of asking employee_service for the same employees again.
+    owner_by_item_id = {}
+    for snapshot, extras in employees:
+        item = latest_item_map.get(extras.get('latest_item_id'))
+        if item is not None and item.id not in owner_by_item_id and getattr(item, '_employee_snapshot_override', None) is None:
+            owner_by_item_id[item.id] = snapshot
+    if owner_by_item_id:
+        owner_payloads = apply_local_face_id_overrides_bulk(list(owner_by_item_id.values()))
+        for item_id, payload in zip(owner_by_item_id.keys(), owner_payloads):
+            latest_item_map[item_id]._employee_snapshot_override = payload
+
+    serializer_context = {}
+    if include_issue_history:
+        serializer_context['include_issue_history'] = True
+        serializer_context['issues_by_employee'] = load_issue_history_by_employee(
+            {item.employee_service_id for item in latest_items}
+        )
 
     rows = []
-    for employee in employees:
-        latest_item_id = employee.get('latest_item_id')
+    for employee_data, extras in employees:
+        latest_item_id = extras.get('latest_item_id')
         if latest_item_id and latest_item_id in latest_item_map:
-            serializer_context = {}
-            if include_issue_history:
-                serializer_context['include_issue_history'] = True
             rows.append(ItemSerializer(latest_item_map[latest_item_id], context=serializer_context).data)
-            continue
-
-        employee_data = employee_only_map.get(str(employee.get('id')))
-        if not employee_data:
             continue
 
         rows.append({
@@ -3087,8 +3343,8 @@ def build_employee_table_rows(employee_queryset, include_issue_history=False):
             'issued_by_info': None,
             'ppeproduct_info': [],
             'issue_history': [],
-            'history_date': employee_data.get('history_date'),
-            'history_user': employee_data.get('history_user'),
+            'history_date': extras.get('history_date'),
+            'history_user': extras.get('history_user'),
             'isActive': employee_data.get('is_active', employee_data.get('isActive', True)),
         })
 
@@ -3477,6 +3733,11 @@ class InfoEmployeeApiView(APIView):
             except EmployeeServiceClientError:
                 all_employees_count = Employee.objects.filter(is_deleted=False).count()
             cache.set('info_employee_all_employees_count', all_employees_count, timeout=120)
+
+        # Pages that only show the employee total (e.g. PPE issuance) skip the
+        # due/overdue statistics, which scan every issued item.
+        if request.query_params.get('only') == 'all_employee_count':
+            return Response({"all_employee_count": all_employees_count})
 
         raw_due_days = request.query_params.get('due_days', '30')
         try:
@@ -3942,8 +4203,9 @@ class FilterDataApiView(APIView):
 
         if key == "Все сотрудники":
             employees = [build_employee_snapshot(employee) for employee in extract_employee_results(list_employees_bootstrapped())]
-            latest_items = list(items_qs.order_by('-issued_at', '-id'))
-            attach_employee_snapshots(latest_items)
+            # Matching below only needs employee_slug / employee_service_id; the employee
+            # payloads are attached from `employees` inside build_employee_table_rows().
+            latest_items = list(annotate_latest_item_history(items_qs).order_by('-issued_at', '-id'))
             latest_item_by_slug = {
                 str(item.employee_slug).strip(): item
                 for item in latest_items
@@ -3959,7 +4221,10 @@ class FilterDataApiView(APIView):
                 if latest_item is None:
                     latest_item = latest_item_by_employee.get(get_employee_service_reference(employee))
                 employee['latest_item_id'] = latest_item.id if latest_item else None
-            return Response(build_employee_table_rows(employees))
+            return Response(build_employee_table_rows(
+                employees,
+                latest_items_by_id={item.id: item for item in latest_items},
+            ))
 
         elif key == "overdue":
             overdue_item_ids = get_overdue_product_latest_item_ids(product_id=None)
@@ -3986,7 +4251,7 @@ class FilterDataApiView(APIView):
         else:
             return Response({"error": "Invalid key value"}, status=400)
 
-        items = list(items.order_by('-issued_at', '-id'))
+        items = list(annotate_latest_item_history(items).order_by('-issued_at', '-id'))
         attach_employee_snapshots(items)
         serializer = ItemSerializer(items, many=True)
 
@@ -4136,8 +4401,9 @@ class AllItemsApiView(APIView):
                     .select_related('issued_by')
                     .prefetch_related('ppeproduct')
                 )
+                # Employee payloads for these items are already in employee_rows;
+                # build_employee_table_rows() attaches them without extra HTTP calls.
                 latest_items = list(latest_items_queryset)
-                attach_employee_snapshots(latest_items)
                 latest_item_by_employee = {str(item.employee_service_id): item for item in latest_items}
 
             enriched_employees = []
@@ -4150,7 +4416,11 @@ class AllItemsApiView(APIView):
                 employee_copy['history_user'] = employee_copy.get('history_user') or (getattr(latest_item, 'latest_history_user', None) if latest_item else None)
                 enriched_employees.append(employee_copy)
 
-            rows = build_employee_table_rows(enriched_employees, include_issue_history=include_issue_history)
+            rows = build_employee_table_rows(
+                enriched_employees,
+                include_issue_history=include_issue_history,
+                latest_items_by_id={item.id: item for item in latest_items},
+            )
             return Response({
                 'count': total_count,
                 'next': employees_payload.get('next') if isinstance(employees_payload, dict) else None,
@@ -4217,8 +4487,8 @@ class AllItemsApiView(APIView):
             .prefetch_related('ppeproduct')
         )
         latest_items = list(latest_items_queryset)
-        attach_employee_snapshots(latest_items)
         latest_item_by_employee = {str(item.employee_service_id): item for item in latest_items}
+        latest_items_by_id = {item.id: item for item in latest_items}
 
         enriched_employees = []
         for employee in employee_rows:
@@ -4249,11 +4519,15 @@ class AllItemsApiView(APIView):
             ]
 
         if no_pagination:
-            return Response(build_employee_table_rows(enriched_employees, include_issue_history=include_issue_history))
+            return Response(build_employee_table_rows(
+                enriched_employees,
+                include_issue_history=include_issue_history,
+                latest_items_by_id=latest_items_by_id,
+            ))
 
         paginator = self.pagination_class()
         result_page = paginator.paginate_queryset(enriched_employees, request)
-        rows = build_employee_table_rows(result_page)
+        rows = build_employee_table_rows(result_page, latest_items_by_id=latest_items_by_id)
 
         return paginator.get_paginated_response(rows)
 
@@ -4391,15 +4665,20 @@ class ItemHistoryUsersApiView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, *args, **kwargs):
-        users = (
-            Item.history.model.objects
-            .exclude(history_user__isnull=True)
-            .exclude(history_user__username__exact='')
-            .values_list('history_user__username', flat=True)
-            .distinct()
-            .order_by(Lower('history_user__username'))
-        )
-        return Response({"users": list(users)})
+        # DISTINCT over the whole item history table on every page load is expensive;
+        # the list of editors changes rarely, so a short cache is enough.
+        users = cache.get('item_history_users')
+        if users is None:
+            users = list(
+                Item.history.model.objects
+                .exclude(history_user__isnull=True)
+                .exclude(history_user__username__exact='')
+                .values_list('history_user__username', flat=True)
+                .distinct()
+                .order_by(Lower('history_user__username'))
+            )
+            cache.set('item_history_users', users, timeout=300)
+        return Response({"users": users})
 
 
 class ItemDetailApiView(APIView):
@@ -5795,34 +6074,53 @@ class ItemAddApiView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        group_conflicts = find_ppe_issue_group_conflicts(products)
+        if group_conflicts:
+            details = "; ".join(" / ".join(names) for names in group_conflicts)
+            return Response(
+                {
+                    "error": f"Из одной группы СИЗ можно выдать только один: {details}",
+                    "error_code": "ppe_group_conflict",
+                    "products": [name for names in group_conflicts for name in names],
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        members_by_product, group_products_by_id = load_ppe_issue_groups(products)
+        latest_item_by_product = get_latest_items_for_products(
+            Item.objects.filter(employee_service_id=source_employee_id, is_deleted=False),
+            {member_id for member_ids in members_by_product.values() for member_id in member_ids},
+        )
+
         blocked_products = []
         for product in products:
-            renewal_months = get_effective_product_renewal_months(product, source_employee)
+            # Same timeline as the add-item page: the latest issue of the product or of
+            # any interchangeable product of its issue group.
+            last_issue = resolve_ppe_last_issue(
+                product,
+                get_effective_product_renewal_months(product, source_employee),
+                members_by_product.get(product.id, [product.id]),
+                latest_item_by_product,
+                group_products_by_id,
+                source_employee,
+            )
+            if last_issue is None:
+                continue
+
+            source_product, latest_issue_with_product, renewal_months, last_quantity = last_issue
             if renewal_months <= 0:
                 continue
 
-            latest_issue_with_product = (
-                Item.objects
-                .filter(
-                    employee_service_id=source_employee_id,
-                    ppeproduct__id=product.id,
-                    is_deleted=False,
-                )
-                .order_by('-issued_at', '-id')
-                .first()
-            )
-
-            if not latest_issue_with_product or not latest_issue_with_product.issued_at:
-                continue
-
             # Last issue of N units postpones the next entitlement by N periods.
-            last_quantity = latest_issue_with_product.quantity_for(product.id, product.max_issue_quantity)
             due_date = add_calendar_months(latest_issue_with_product.issued_at, renewal_months * last_quantity - 1)
             if issued_at < due_date:
                 months_left = get_months_remaining(issued_at, due_date)
                 blocked_products.append({
                     "product_id": product.id,
-                    "name": product.name,
+                    "name": (
+                        product.name if source_product.id == product.id
+                        else f"{product.name} (выдан {source_product.name})"
+                    ),
                     "months_left": months_left,
                     "due_date": timezone.localtime(due_date).strftime('%d.%m.%Y'),
                 })

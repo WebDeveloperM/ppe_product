@@ -18,10 +18,10 @@ class EmployeePpeCardAdmin(admin.ModelAdmin):
 
 @admin.register(PPEProduct)
 class PPEProductAdmin(admin.ModelAdmin):
-    list_display = ('name', 'type_product', 'renewal_months', 'is_active')
+    list_display = ('name', 'type_product', 'renewal_months', 'issue_group', 'is_active')
     list_filter = ('type_product', 'is_active')
-    search_fields = ('name',)
-    fields = ('name', 'type_product', 'renewal_months', 'is_active')
+    search_fields = ('name', 'issue_group')
+    fields = ('name', 'type_product', 'renewal_months', 'issue_group', 'is_active')
 
 
 @admin.register(PPEArrival)

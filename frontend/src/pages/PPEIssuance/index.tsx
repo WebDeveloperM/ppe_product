@@ -18,20 +18,20 @@ const PPEIssuancePage = () => {
     const [deleteCompForChecked, setDeleteCompForChecked] = useState(false);
 
     useEffect(() => {
+        // Only the total is shown here, so skip the heavy due/overdue statistics.
         axioss
             .get(`${BASE_URL}/info-employee/`, {
-                params: {
-                    ppe_product_name: 'Спецодежда',
-                    due_days: dueMonths * 30,
-                },
+                params: { only: 'all_employee_count' },
             })
             .then((response) => setAllEmployeeCount(response.data?.all_employee_count ?? 0))
             .catch((err) => console.error(err));
-    }, [dueMonths]);
+    }, []);
 
     useEffect(() => {
         if (!filterKey) {
-            setComputerData([]);
+            // Keep the same array reference when already empty, otherwise the table
+            // sees a "new" prop and reloads the list a second time.
+            setComputerData((prev) => (prev.length ? [] : prev));
             return;
         }
 
