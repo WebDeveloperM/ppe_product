@@ -172,9 +172,15 @@ export default function ViewPO() {
 
     const calculateNextIssueDate = (issuedAt?: string | null, renewalMonths?: number) => {
         if (!issuedAt || renewalMonths === undefined || renewalMonths === null) return '-';
+        if (Number(renewalMonths) <= 0) return '-'; // 0 = без ограничения срока
         const date = new Date(issuedAt);
         if (Number.isNaN(date.getTime())) return '-';
-        date.setMonth(date.getMonth() + renewalMonths - 1);
+        // Same as the backend (add_calendar_months): 31.03 + 11 мес. = 28.02, not 03.03.
+        const day = date.getDate();
+        date.setDate(1);
+        date.setMonth(date.getMonth() + Number(renewalMonths) - 1);
+        const lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+        date.setDate(Math.min(day, lastDay));
         return formatDate(date.toISOString());
     };
 

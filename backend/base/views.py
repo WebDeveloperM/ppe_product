@@ -882,9 +882,35 @@ def resolve_ppe_last_issue(product, own_renewal_months, member_ids, latest_item_
     if source_product.id == product.id:
         renewal_months = int(own_renewal_months or 0)
     else:
-        renewal_months = get_effective_product_renewal_months(source_product, employee_payload)
+        # The other variant is usually not allowed for the employee's current position
+        # (e.g. "рабочий" for an ИТР), so its allow-rule may carry 0 months. Use the
+        # period the employee page shows for that issue instead.
+        renewal_months = get_issued_product_renewal_months(source_product, employee_payload)
     quantity = item.quantity_for(source_product.id, source_product.max_issue_quantity)
     return source_product, item, renewal_months, quantity
+
+
+def get_issued_product_renewal_months(product, employee_payload):
+    """Renewal period of an already issued product, resolved exactly like
+    ``ItemSerializer._get_effective_renewal_months`` ("Срок обновления" on the
+    employee page): department rule, then global position rule, then the product's
+    default; the rule's ``is_allowed`` flag does not matter here."""
+    position_key = get_employee_position_key(employee_payload)
+    if position_key:
+        rules = PositionPPERenewalRule.objects.filter(position_key=position_key, ppeproduct_id=product.id)
+        department_service_id = get_employee_department_service_id(employee_payload)
+        if department_service_id is not None:
+            months = (
+                rules.filter(department_service_id=department_service_id)
+                .values_list('renewal_months', flat=True)
+                .first()
+            )
+            if months is not None:
+                return int(months or 0)
+        months = rules.filter(department_service_id__isnull=True).values_list('renewal_months', flat=True).first()
+        if months is not None:
+            return int(months or 0)
+    return int(product.renewal_months or 0)
 
 
 def find_ppe_issue_group_conflicts(products):

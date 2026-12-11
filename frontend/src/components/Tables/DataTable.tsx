@@ -51,8 +51,13 @@ type Props = {
 };
 
 function addCalendarMonths(date: Date, months: number): Date {
+    // Clamp to the month's last day like the backend: 31.01 + 1 мес. = 28/29.02, not 03.03.
     const result = new Date(date);
+    const day = result.getDate();
+    result.setDate(1);
     result.setMonth(result.getMonth() + months);
+    const lastDay = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate();
+    result.setDate(Math.min(day, lastDay));
     return result;
 }
 
